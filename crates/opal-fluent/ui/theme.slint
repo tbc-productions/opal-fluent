@@ -135,4 +135,8 @@ export global Motion {
     // (a menu the system draws holds the window still). Screenshots of a
     // right-click make it long, to catch the row before the menu.
     in property <duration> menu-delay: 30ms;
+    // A preview on hover (a style, a theme, a transition) starts only once
+    // the pointer, or the keyboard's focus, has rested on one choice this
+    // long. Leaving puts back what was there at once; choosing never waits.
+    out property <duration> preview-wait: 300ms;
 }

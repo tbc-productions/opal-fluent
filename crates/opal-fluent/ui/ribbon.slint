@@ -25,8 +25,13 @@ export global RibbonFlyouts {
     // Which gallery's grid the expander opened, and what is typed in its
     // search box.
     in-out property <string> search;
-    // For screenshots: the flyout whose button opens it as if clicked.
+    // The flyout whose button opens it as if clicked (for the keyboard,
+    // and screenshots). The button clears it once it has.
     in-out property <string> requested;
+    // Which field Find/Replace puts the keyboard in ("find" or
+    // "replace"), and a count that puts it there again while it is open.
+    in-out property <string> find-field: "find";
+    in-out property <int> find-focus;
 
     // Opens flyout `name` centred under the button at `at` (its top-left
     // corner in the window), `width` by `height`, or closes it when it is
@@ -591,10 +596,28 @@ export component GalleryTile inherits Rectangle {
         root.chosen();
     }
 
-    changed has-hover => {
-        root.peeked(self.has-hover);
+    // Resting on the choice (the pointer or the keyboard) previews it after
+    // `Motion.preview-wait`; moving off puts it back at once.
+    property <bool> resting: touch.has-hover || focus.has-focus;
+    property <bool> peeking;
+    // Escape put it back: no preview until the pointer moves on.
+    property <bool> put-back;
+    changed resting => {
+        self.put-back = false;
+        if !self.resting && self.peeking {
+            self.peeking = false;
+            root.peeked(false);
+        }
     }
-    property <bool> has-hover: touch.has-hover;
+
+    Timer {
+        interval: Motion.preview-wait;
+        running: root.resting && !root.peeking && !root.put-back;
+        triggered => {
+            root.peeking = true;
+            root.peeked(true);
+        }
+    }
 
     // A name drawn in its own look needs no caption: it fills the tile.
     property <bool> named-only: !root.pictured && !root.item.has-picture && root.item.drawing == "";
@@ -671,6 +694,13 @@ export component GalleryTile inherits Rectangle {
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
                 root.chosen();
+                return accept;
+            }
+            // Escape puts back what was there.
+            if event.text == Key.Escape && root.peeking {
+                root.peeking = false;
+                root.put-back = true;
+                root.peeked(false);
                 return accept;
             }
             reject

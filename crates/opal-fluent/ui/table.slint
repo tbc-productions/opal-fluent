@@ -8,7 +8,8 @@
 //   column.
 // - A row can open to show lines under it (its expander), such as the
 //   songs that use an author. Right opens, Left closes.
-// - Up and Down choose rows when the table is `selectable`.
+// - Up and Down choose rows when the table is `selectable`; Return or a
+//   double-click on a row without lines under it activates it.
 
 import { ListView } from "std-widgets.slint";
 import { FluentIcons } from "icons.slint";
@@ -33,6 +34,13 @@ export struct TableRow {
     // Lines shown under the row when it is open.
     children: [string],
     open: bool,
+    // The current one of its kind: a tick before it, and its first cell
+    // in semibold.
+    marked: bool,
+    // Its cells muted, such as something that can't be reached.
+    muted: bool,
+    // A tooltip for the row, such as all of a shortened cell.
+    tip: string,
 }
 
 // One cell's text.
@@ -57,6 +65,8 @@ export component DataTable inherits Rectangle {
     // What the table is, for screen readers.
     in property <string> label;
     callback row-chosen(row: int);
+    // Return, or a double-click on a row that has no lines to open.
+    callback row-activated(row: int);
     callback row-toggled(row: int, open: bool);
     // An editable cell was typed in and left (or Return pressed).
     callback cell-edited(row: int, column: int, text: string);
@@ -75,7 +85,14 @@ export component DataTable inherits Rectangle {
             return;
         }
         let row = root.rows[r];
-        root.rows[r] = { cells: row.cells, children: row.children, open: !row.open };
+        root.rows[r] = {
+            cells: row.cells,
+            children: row.children,
+            open: !row.open,
+            marked: row.marked,
+            muted: row.muted,
+            tip: row.tip,
+        };
         root.row-toggled(r, !row.open);
     }
 
@@ -112,6 +129,10 @@ export component DataTable inherits Rectangle {
             }
             if event.text == Key.LeftArrow && root.selected >= 0 && root.rows[root.selected].open {
                 root.toggle(root.selected);
+                return accept;
+            }
+            if event.text == Key.Return && root.selectable && root.selected >= 0 && root.selected < root.rows.length {
+                root.row-activated(root.selected);
                 return accept;
             }
             reject
@@ -213,6 +234,8 @@ export component DataTable inherits Rectangle {
                     accessible-role: list-item;
                     accessible-label: row.cells.length > 0 ? row.cells[0] : "";
                     accessible-item-selected: parent.chosen;
+                    accessible-checkable: row.marked;
+                    accessible-checked: row.marked;
                     accessible-expandable: parent.can-open;
                     accessible-expanded: row.open;
 
@@ -222,8 +245,16 @@ export component DataTable inherits Rectangle {
                             root.choose(r);
                         }
                         double-clicked => {
-                            root.toggle(r);
+                            if row-box.can-open {
+                                root.toggle(r);
+                            } else {
+                                root.row-activated(r);
+                            }
                         }
+                    }
+
+                    if row.tip != "": Tooltip {
+                        text: @markdown("\{row.tip}");
                     }
 
                     HorizontalLayout {
@@ -258,11 +289,23 @@ export component DataTable inherits Rectangle {
                                 }
                             }
 
+                            // The tick, before the first cell.
+                            if i == 0 && row.marked && !row-box.can-open: Image {
+                                x: 0;
+                                width: 14px;
+                                height: 14px;
+                                source: FluentIcons.ok;
+                                colorize: FluentTheme.accent;
+                                accessible-role: none;
+                            }
+
                             if !column.editable: Cell {
-                                x: i == 0 ? (row-box.can-open ? 20px : 0) : (column.right ? 0 : 8px);
+                                x: i == 0 ? (row-box.can-open || row.marked ? 20px : 0) : (column.right ? 0 : 8px);
                                 width: parent.width - self.x - 8px;
                                 column: column;
                                 text: i < row.cells.length ? row.cells[i] : "";
+                                color: row.muted ? FluentTheme.text-muted : self.column.tone == 1 ? FluentTheme.text-muted : self.column.tone == 2 ? FluentTheme.caution : FluentTheme.text;
+                                font-weight: i == 0 && row.marked ? 600 : self.column.tone == 3 ? 600 : 400;
                             }
 
                             // A small field, as Fluent's: it looks like
