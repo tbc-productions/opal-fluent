@@ -5,7 +5,7 @@
 import { Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, SliderField, TagsField, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -51,6 +51,7 @@ export component GalleryWindow inherits Window {
     property <string> tags: "Travel, Recipes, Archive";
     property <float> number: 8;
     property <float> slider: 40;
+    property <int> choice: 1;
     property <string> colour: "#3f7fc8";
     property <int> font: 2;
     property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
@@ -155,6 +156,12 @@ export component GalleryWindow inherits Window {
                         NumberField { value <=> root.number; minimum: 1; maximum: 999; unit: "sec"; label: "Seconds"; edited(v) => { root.number = v; } }
                         Label { text: "Opacity"; }
                         SliderField { value: root.slider; unit: "%"; label: "Opacity"; edited(v) => { root.slider = v; } moved(v) => { root.slider = v; } }
+                        Label { text: "How long"; }
+                        RadioButton { checked: root.choice == 0; text: root.long ? "Until the video it shows comes to its very end" : "Until it ends"; note: "3:42"; chosen => { root.choice = 0; } }
+                        RadioButton { checked: root.choice == 1; text: "Default"; note: "8 sec"; chosen => { root.choice = 1; } }
+                        RadioButton { checked: root.choice == 2; enabled: false; text: "Unavailable"; chosen => { root.choice = 2; } }
+                        Label { text: "Progress"; }
+                        ProgressBar { height: 16px; value: root.slider; maximum: 100; label: "Progress"; }
                         Label { text: "Tags"; }
                         TagsField { tags <=> root.tags; label: "Tags"; edited(t) => { root.tags = t; } }
                         Label { text: "Font"; }
