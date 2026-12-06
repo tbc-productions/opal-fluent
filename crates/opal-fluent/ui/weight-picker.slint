@@ -19,6 +19,8 @@ export component WeightPicker inherits Rectangle {
     in property <string> family;
     // The weight chosen: its place in `names`, or -1.
     in property <int> current-index: -1;
+    // Shown, faint, while no weight is chosen ("" for nothing).
+    in property <string> placeholder;
     in property <bool> enabled: true;
     // What the weight is for, for screen readers.
     in property <string> label;
@@ -69,6 +71,7 @@ export component WeightPicker inherits Rectangle {
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-value: root.shown;
+    accessible-placeholder-text: root.placeholder;
     accessible-enabled: root.enabled;
     accessible-action-default => {
         root.open();
@@ -111,6 +114,17 @@ export component WeightPicker inherits Rectangle {
                 root.open();
             }
         }
+    }
+
+    if root.shown == "" && root.placeholder != "": Text {
+        x: 11px;
+        width: parent.width - 11px - 32px;
+        text: root.placeholder;
+        font-size: TypeScale.body;
+        color: FluentTheme.text-faint;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
     }
 
     Text {
