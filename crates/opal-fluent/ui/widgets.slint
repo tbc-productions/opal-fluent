@@ -1854,9 +1854,11 @@ export component SplitView inherits Rectangle {
     // Where the pointer took hold, from the start of the gap.
     property <length> grab;
     property <bool> moved;
+    // The divider has the keyboard from a press, not a key: no ring.
+    property <bool> pointer-focus;
     // Lit at once while dragged or focused; on hover only after a moment,
     // so passing over the divider doesn't flash it.
-    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover || keys.has-focus);
+    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover || (keys.has-focus && !root.pointer-focus));
 
     @children
 
@@ -1904,8 +1906,15 @@ export component SplitView inherits Rectangle {
             mouse-cursor: MouseCursor.col-resize;
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    // The press both takes hold and gives the divider the
+                    // keyboard, so the arrow keys move it straight after;
+                    // the ring stays for focus from the keyboard.
                     root.grab = handle.x + self.mouse-x - root.start-width;
                     root.moved = false;
+                    if !keys.has-focus {
+                        keys.focus();
+                    }
+                    root.pointer-focus = true;
                 } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.moved {
                     root.moved = false;
                     root.resized(root.size);
@@ -1924,13 +1933,19 @@ export component SplitView inherits Rectangle {
         }
 
         keys := FocusScope {
-            // A click drags; focus comes from the keyboard.
+            // The press gives focus itself, after taking hold, so it
+            // never waits for a click to land first.
             focus-on-click: false;
             enabled: root.enabled && !root.single;
+            focus-changed-event(reason) => {
+                // Tab or a lost focus: the ring is for the keyboard again.
+                root.pointer-focus = false;
+            }
             key-pressed(event) => {
                 if event.modifiers.control || event.modifiers.meta || event.modifiers.alt {
                     return reject;
                 }
+                root.pointer-focus = false;
                 let step = event.modifiers.shift ? 4 * root.step : root.step;
                 if event.text == Key.LeftArrow {
                     root.keep(root.size-at(root.start-width - step));
@@ -1954,7 +1969,7 @@ export component SplitView inherits Rectangle {
         }
 
         FocusRing {
-            shown: keys.has-focus;
+            shown: keys.has-focus && !root.pointer-focus;
             radius: root.grab-width / 2;
             outset: 1px;
         }
