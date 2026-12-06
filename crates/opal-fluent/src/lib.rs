@@ -82,6 +82,8 @@ pub struct Texts {
     pub colour_cancel: String,
     /// What an empty colour reads as ("None").
     pub colour_none: String,
+    /// The heading over a picker's named colours, such as "Theme colours".
+    pub colour_swatches: String,
 }
 
 /// Runs `f`, for [`install!`] without a guard of the app's own.
@@ -177,6 +179,7 @@ macro_rules! install {
         colours.set_select_text(words(&texts.colour_select));
         colours.set_cancel_text(words(&texts.colour_cancel));
         colours.set_none_text(words(&texts.colour_none));
+        colours.set_swatches_label(words(&texts.colour_swatches));
 
         let galleries = window.global::<GalleryTools<'_>>();
         galleries.on_filter(move |items, query| {
