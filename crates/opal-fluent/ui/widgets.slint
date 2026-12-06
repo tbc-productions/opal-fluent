@@ -1110,6 +1110,9 @@ export component NumberField inherits HorizontalLayout {
     // the field blank, and clearing it runs `cleared`.
     in property <bool> empty;
     in property <bool> can-clear;
+    // Shown faintly in an empty field until it is typed in, such as "–"
+    // for values that differ.
+    in property <string> empty-text;
     out property <bool> has-focus: input.has-focus;
     callback edited(value: float);
     callback cleared();
@@ -1181,7 +1184,7 @@ export component NumberField inherits HorizontalLayout {
         accessible-label: root.label;
         accessible-enabled: root.enabled;
         accessible-read-only: root.read-only;
-        accessible-value: root.shown;
+        accessible-value: root.empty && root.empty-text != "" ? root.empty-text : root.shown;
         accessible-value-minimum: root.minimum;
         accessible-value-maximum: root.maximum;
         accessible-value-step: root.step;
@@ -1211,6 +1214,18 @@ export component NumberField inherits HorizontalLayout {
                 root.nudge(event.delta-y > 0 ? root.step : -root.step);
                 accept
             }
+        }
+
+        if root.empty && root.empty-text != "" && !input.has-focus && input.text == "": Text {
+            x: 10px;
+            width: parent.width - 16px - root.spin-width;
+            height: parent.height;
+            text: root.empty-text;
+            color: FluentTheme.text-faint;
+            font-size: TypeScale.body;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            accessible-role: none;
         }
 
         input := TextInput {
