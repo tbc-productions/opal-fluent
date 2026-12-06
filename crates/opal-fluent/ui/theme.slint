@@ -66,6 +66,10 @@ export global FluentTheme {
     // Panels and dialogs; controls.
     out property <length> radius: 8px;
     out property <length> control-radius: 4px;
+    // Room a scrolling list leaves at its right for the scroll bar, which
+    // floats over what it scrolls: buttons at the end of a row stay clear
+    // of it, so they can always be clicked.
+    out property <length> scroll-gutter: 14px;
 }
 
 // The four text sizes. Nothing else uses another size, and no text is

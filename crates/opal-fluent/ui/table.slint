@@ -71,7 +71,7 @@ export component DataTable inherits Rectangle {
     // An editable cell was typed in and left (or Return pressed).
     callback cell-edited(row: int, column: int, text: string);
 
-    property <length> gutter: 14px;
+    property <length> gutter: FluentTheme.scroll-gutter;
     property <length> row-height: 32px;
     property <length> child-height: 26px;
     property <length> list-y;

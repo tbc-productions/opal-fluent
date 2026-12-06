@@ -2,7 +2,7 @@
 
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
-number, slider, tags, radio buttons, a progress bar, font and colour fields, a data table, the ribbon, a
+number, slider, tags, radio buttons, a progress bar, font, weight and colour fields, a data table, the ribbon, a
 gallery picker with its own flyout, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
