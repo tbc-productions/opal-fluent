@@ -79,6 +79,7 @@ fn texts() -> opal_fluent::Texts {
         colour_green: text("Green"),
         colour_blue: text("Blue"),
         colour_select: text("OK"),
+        colour_swatches: text("Theme colours"),
         colour_cancel: text("Cancel"),
         colour_none: text("None"),
     }
