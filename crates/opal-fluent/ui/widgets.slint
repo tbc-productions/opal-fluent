@@ -11,7 +11,7 @@ import { FluentIcons } from "icons.slint";
 export global HelpTips {
     in property <string> button-label;
     in property <string> close-label;
-    // The close button at the top right of a dialog.
+    // The close button of a dismissible info bar.
     in property <string> dialog-close-label;
     in-out property <length> window-width: 1200px;
     in-out property <length> window-height: 800px;
@@ -700,46 +700,204 @@ export component Toolbar inherits Rectangle {
     }
 }
 
-// What an empty panel shows: an icon, a short title and an optional hint,
-// with any buttons below.
-export component EmptyState inherits VerticalLayout {
+// What an empty panel or list shows: a plain grey outline icon a little
+// above the middle, a short heading (no full stop, no paragraph), and
+// whatever goes below it, such as an `ActionCard` of `ActionRow`s. The
+// icon is drawn plain, never in a tile, since it can't be clicked. With
+// `icon-only` the heading isn't drawn and becomes the accessible name.
+// Too tall for its panel, it scrolls.
+export component EmptyState inherits Rectangle {
     in property <image> icon;
     in property <string> title;
-    in property <string> hint;
+    in property <bool> icon-only;
+    // The widest the heading and the content below it get.
+    in property <length> content-width: 360px;
+    in property <length> icon-size: 40px;
 
-    alignment: center;
-    spacing: 8px;
-    padding: 16px;
+    accessible-role: text;
+    accessible-label: root.title;
 
-    Image {
-        source: root.icon;
-        colorize: FluentTheme.text-faint;
-        width: 32px;
-        height: 32px;
-        x: (parent.width - self.width) / 2;
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, column.preferred-height + 32px);
+        interactive: self.content-height > self.height;
+
+        column := VerticalLayout {
+            width: min(root.width - 32px, root.content-width);
+            x: (root.width - self.width) / 2;
+            // A little above the middle, as the eye expects.
+            y: max(16px, (root.height - self.preferred-height) * 0.42);
+            height: self.preferred-height;
+            spacing: 12px;
+
+            Image {
+                source: root.icon;
+                colorize: FluentTheme.text-faint;
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                accessible-role: none;
+            }
+
+            if !root.icon-only && root.title != "": Text {
+                text: root.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.subtitle;
+                font-weight: 600;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+
+            VerticalLayout {
+                padding-top: 4px;
+                spacing: 12px;
+                @children
+            }
+        }
     }
+}
 
-    Text {
-        text: root.title;
-        color: FluentTheme.text-muted;
-        font-size: TypeScale.body;
-        font-weight: 600;
-        horizontal-alignment: center;
-        wrap: word-wrap;
+// A card holding a list of rows, as WinUI's settings cards group them:
+// a 1 px edge on a faint fill, an optional small heading at its top, and
+// the rows (`ActionRow`s, or anything else) below it.
+export component ActionCard inherits Rectangle {
+    in property <string> heading;
+    // Space around the rows: none for `ActionRow`s, which fill the card.
+    in property <length> inset: 0px;
+
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    border-radius: FluentTheme.radius;
+    clip: true;
+
+    VerticalLayout {
+        padding: root.inset;
+        spacing: 0px;
+        if root.heading != "": Text {
+            text: root.heading;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            font-weight: 600;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        @children
     }
+}
 
-    if root.hint != "": Text {
-        text: root.hint;
-        color: FluentTheme.text-muted;
-        font-size: TypeScale.caption;
-        horizontal-alignment: center;
-        wrap: word-wrap;
+// One row in an `ActionCard`: an icon, a title, a short subtitle and a
+// chevron. The whole row is the button. `compact` drops the subtitle (for
+// a narrow panel); `tooltip` says more where a row needs it. A row after
+// the first (`first: false`) draws a divider above it.
+export component ActionRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> tooltip;
+    in property <bool> compact;
+    in property <bool> first: true;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> show-subtitle: !root.compact && root.subtitle != "";
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+
+    min-height: root.show-subtitle ? 56px : 44px;
+    background: root.pressed ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+
+    if !root.first: Rectangle {
+        x: 12px;
+        y: 0;
+        width: parent.width - 24px;
+        height: 1px;
+        background: FluentTheme.divider;
     }
 
     HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        @children
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        Image {
+            source: root.icon;
+            colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: root.ink;
+                font-size: TypeScale.body;
+                overflow: elide;
+            }
+
+            if root.show-subtitle: Text {
+                text: root.subtitle;
+                color: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                font-size: TypeScale.caption;
+                overflow: elide;
+            }
+        }
+
+        Image {
+            source: FluentIcons.chevron-right;
+            colorize: FluentTheme.text-faint;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.tooltip != "" ? root.tooltip : root.subtitle;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        outset: 0px;
+        radius: 0px;
+    }
+
+    if root.tooltip != "": Tooltip {
+        text: @markdown("\{root.tooltip}");
     }
 }
 
@@ -1553,17 +1711,6 @@ export component DialogFrame inherits Rectangle {
                 }
             }
 
-            IconButton {
-                width: 32px;
-                x: parent.width - self.width - 12px;
-                y: 12px;
-                icon: FluentIcons.dismiss;
-                icon-size: 16px;
-                text: HelpTips.dialog-close-label;
-                clicked => {
-                    root.dismissed();
-                }
-            }
         }
     }
 
@@ -1740,8 +1887,6 @@ export component DialogHeader inherits VerticalLayout {
 
     padding: 24px;
     padding-bottom: 0;
-    // Room for the dialog's close button.
-    padding-right: 56px;
     spacing: 4px;
 
     DialogTitle {
