@@ -6,7 +6,11 @@ import { Palette } from "std-widgets.slint";
 export global FluentTheme {
     // Fluent (WinUI 3) colours, so custom controls match Slint's Fluent
     // widgets beside them.
-    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // An app that asks to follow the computer again sets the scheme to
+    // `unknown`; Slint's widgets then follow the computer, but only they
+    // can see its scheme, so read it from the background they chose.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark
+        || (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1c1c1c);
     // Whether the system draws a backdrop material (Mica, on Windows 11)
     // behind the window: the app sets it, and the window's own chrome
     // (`backdrop-gap`, `backdrop-strip`) is then left clear for it to show.
