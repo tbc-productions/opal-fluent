@@ -800,6 +800,9 @@ export component ActionRow inherits Rectangle {
     in property <bool> compact;
     in property <bool> first: true;
     in property <bool> enabled: true;
+    // The row is the one chosen from the card: it shows a tick in place
+    // of the chevron, on a tint.
+    in property <bool> selected;
     callback clicked();
 
     property <bool> show-subtitle: !root.compact && root.subtitle != "";
@@ -807,7 +810,7 @@ export component ActionRow inherits Rectangle {
     property <brush> ink: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
 
     min-height: root.show-subtitle ? 56px : 44px;
-    background: root.pressed ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+    background: root.pressed ? FluentTheme.pressed : root.selected ? FluentTheme.selected : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
 
     if !root.first: Rectangle {
         x: 12px;
@@ -852,8 +855,8 @@ export component ActionRow inherits Rectangle {
         }
 
         Image {
-            source: FluentIcons.chevron-right;
-            colorize: FluentTheme.text-faint;
+            source: root.selected ? FluentIcons.checkmark : FluentIcons.chevron-right;
+            colorize: root.selected ? FluentTheme.accent : FluentTheme.text-faint;
             width: 16px;
             height: 16px;
             y: (parent.height - self.height) / 2;
@@ -862,6 +865,7 @@ export component ActionRow inherits Rectangle {
 
     accessible-role: button;
     accessible-label: root.title;
+    accessible-checked: root.selected;
     accessible-description: root.tooltip != "" ? root.tooltip : root.subtitle;
     accessible-enabled: root.enabled;
     accessible-action-default => {

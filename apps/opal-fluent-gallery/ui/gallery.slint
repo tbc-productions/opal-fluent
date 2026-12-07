@@ -10,6 +10,7 @@ import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
 
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
@@ -17,6 +18,7 @@ export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
 export { FontTools } from "@opal-fluent/font-picker.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
+export { TimeFields } from "@opal-fluent/time-field.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -52,6 +54,8 @@ export component GalleryWindow inherits Window {
     property <float> number: 8;
     property <float> slider: 40;
     property <int> choice: 1;
+    property <int> duration: 5400;
+    property <int> start-time: 36000;
     property <string> colour: "#3f7fc8";
     property <int> font: 2;
     property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
@@ -154,6 +158,18 @@ export component GalleryWindow inherits Window {
                         title: "Fields";
                         Label { text: root.long ? "The number of seconds each picture stays on screen before the next" : "Seconds"; }
                         NumberField { value <=> root.number; minimum: 1; maximum: 999; unit: "sec"; label: "Seconds"; edited(v) => { root.number = v; } }
+                        Label { text: "Duration"; }
+                        TimeField { value: root.duration; unit: "h : min"; label: "Duration"; edited(v) => { root.duration = v; } }
+                        Label { text: "Start time"; }
+                        TimeField { time-of-day: true; seconds: true; twelve-hour: true; value: root.start-time; label: "Start time"; edited(v) => { root.start-time = v; } }
+                        Label { text: "Empty, disabled and with an error"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            TimeField { empty: true; label: "Empty"; }
+                            TimeField { value: 5400; enabled: false; label: "Disabled"; }
+                            TimeField { value: 0; label: "Length"; error: root.long ? "Enter a time longer than zero, so the countdown has something to count down from." : "Enter a time longer than zero."; }
+                        }
                         Label { text: "Opacity"; }
                         SliderField { value: root.slider; unit: "%"; label: "Opacity"; edited(v) => { root.slider = v; } moved(v) => { root.slider = v; } }
                         Label { text: "How long"; }
