@@ -30,6 +30,8 @@ export global TimeFields {
     in property <string> pm: "pm";
     // The clock button's tooltip, and the picker's buttons.
     in property <string> open-picker;
+    // The clear button's tooltip.
+    in property <string> clear;
     in property <string> accept;
     in property <string> cancel;
 }
@@ -275,8 +277,13 @@ export component TimeField inherits VerticalLayout {
     in property <string> unit;
     // What is wrong with the time, shown under the field.
     in property <string> error;
+    // The time can be taken away (no time at all): a clear button shows
+    // while there is one, and Delete clears it too.
+    in property <bool> clearable;
     out property <bool> has-focus: hours.has-focus || minutes.has-focus || (root.seconds && secs.has-focus) || (root.has-period && period.has-focus);
     callback edited(value: int);
+    // A clearable field was emptied.
+    callback cleared();
 
     property <bool> has-period: root.time-of-day && root.twelve-hour;
     property <int> whole: max(0, root.value);
@@ -424,6 +431,11 @@ export component TimeField inherits VerticalLayout {
             root.open-picker();
             return accept;
         }
+        if event.text == Key.Delete && root.clearable && !root.empty {
+            root.typing = -1;
+            root.cleared();
+            return accept;
+        }
         if event.text == Key.Backspace || event.text == Key.Delete {
             root.typing = -1;
             if part < 3 {
@@ -487,7 +499,7 @@ export component TimeField inherits VerticalLayout {
 
             row := HorizontalLayout {
                 padding-left: 6px;
-                padding-right: root.time-of-day ? 2px : 6px;
+                padding-right: root.time-of-day || (root.clearable && !root.empty) ? 2px : 6px;
                 spacing: 0;
                 alignment: start;
 
@@ -607,8 +619,23 @@ export component TimeField inherits VerticalLayout {
                     }
                 }
 
-                if root.time-of-day: Rectangle {
+                if root.time-of-day || (root.clearable && !root.empty): Rectangle {
                     width: 8px;
+                }
+
+                if root.clearable && !root.empty: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 28px;
+                    height: 28px;
+                    icon: FluentIcons.dismiss;
+                    icon-size: 14px;
+                    text: TimeFields.clear;
+                    enabled: root.enabled;
+                    clicked => {
+                        root.typing = -1;
+                        root.cleared();
+                        root.focus-part(0);
+                    }
                 }
 
                 if root.time-of-day: IconButton {

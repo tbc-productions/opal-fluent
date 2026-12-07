@@ -92,6 +92,7 @@ fn texts() -> opal_fluent::Texts {
         time_am: text("am"),
         time_pm: text("pm"),
         time_open_picker: text("Choose a time"),
+        time_clear: text("Clear time"),
         time_accept: text("OK"),
         time_cancel: text("Cancel"),
         toggle_on: text("On"),

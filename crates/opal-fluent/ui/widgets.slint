@@ -1970,7 +1970,7 @@ export component DangerButton inherits Rectangle {
         label := Text {
             text: root.text;
             color: !root.enabled ? FluentTheme.text-faint : FluentTheme.dark ? #000000e6 : #ffffff;
-            font-size: TypeScale.body;
+            // The window's text size, as the standard buttons beside it use.
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;

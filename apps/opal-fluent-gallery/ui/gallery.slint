@@ -5,7 +5,7 @@
 import { Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -139,6 +139,16 @@ export component GalleryWindow inherits Window {
                             Link { text: root.long ? "Refresh every item from its source again" : "Refresh"; }
                             HelpButton { text: root.long ? root.long-text : "Help sits in a tip, not under the field."; label: "About links"; }
                         }
+                        // A confirmation's footer: the danger button only
+                        // confirms an answer that destroys something.
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            DialogButton { text: "Cancel"; }
+                            DialogButton { text: "Save"; primary: true; }
+                            DangerButton { text: root.long ? "Delete every version for good" : "Delete"; }
+                            DangerButton { text: "Revoke"; enabled: false; }
+                        }
                     }
 
                     Card {
@@ -162,7 +172,7 @@ export component GalleryWindow inherits Window {
                         Label { text: "Duration"; }
                         TimeField { value: root.duration; unit: "h : min"; label: "Duration"; edited(v) => { root.duration = v; } }
                         Label { text: "Start time"; }
-                        TimeField { time-of-day: true; seconds: true; twelve-hour: true; value: root.start-time; label: "Start time"; edited(v) => { root.start-time = v; } }
+                        TimeField { time-of-day: true; seconds: true; twelve-hour: true; clearable: true; value: max(0, root.start-time); empty: root.start-time < 0; label: "Start time"; edited(v) => { root.start-time = v; } cleared => { root.start-time = -1; } }
                         Label { text: "Empty, disabled and with an error"; }
                         HorizontalLayout {
                             alignment: start;

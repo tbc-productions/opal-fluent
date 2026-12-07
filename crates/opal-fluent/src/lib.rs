@@ -105,6 +105,8 @@ pub struct Texts {
     pub time_pm: String,
     /// The time field's clock button, and its picker's buttons.
     pub time_open_picker: String,
+    /// A time field's clear button ("Clear time").
+    pub time_clear: String,
     /// The picker's button that keeps the time.
     pub time_accept: String,
     /// The picker's button that puts it back.
@@ -221,6 +223,7 @@ macro_rules! install {
         times.set_am(words(&texts.time_am));
         times.set_pm(words(&texts.time_pm));
         times.set_open_picker(words(&texts.time_open_picker));
+        times.set_clear(words(&texts.time_clear));
         times.set_accept(words(&texts.time_accept));
         times.set_cancel(words(&texts.time_cancel));
         times.set_twelve_hour($crate::clock::twelve_hour());
