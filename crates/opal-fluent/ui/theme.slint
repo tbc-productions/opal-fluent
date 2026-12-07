@@ -7,6 +7,10 @@ export global FluentTheme {
     // Fluent (WinUI 3) colours, so custom controls match Slint's Fluent
     // widgets beside them.
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // Whether the system draws a backdrop material (Mica, on Windows 11)
+    // behind the window: the app sets it, and the window's own chrome
+    // (`backdrop-gap`, `backdrop-strip`) is then left clear for it to show.
+    in property <bool> backdrop: false;
     // Between panels.
     out property <brush> gap: dark ? #1a1a1a : #e8e8e8;
     // A panel's surface.
@@ -15,6 +19,10 @@ export global FluentTheme {
     out property <brush> flyout: dark ? #2c2c2c : #fcfcfc;
     // The rail, the status bar and tab strips.
     out property <brush> strip: dark ? #202020 : #f3f3f3;
+    // The window's background and its chrome (a rail or status bar): the
+    // gap and strip colours, or clear over a backdrop.
+    out property <brush> backdrop-gap: backdrop ? transparent : gap;
+    out property <brush> backdrop-strip: backdrop ? transparent : strip;
     // A control at rest, hovered (also any subtle hover) and pressed.
     out property <brush> control: dark ? #ffffff0f : #ffffffb3;
     out property <brush> tab-hover: dark ? #ffffff0f : #0000000a;
