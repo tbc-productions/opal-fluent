@@ -5,7 +5,7 @@
 import { Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -19,6 +19,7 @@ export { FontTools } from "@opal-fluent/font-picker.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
 export { TimeFields } from "@opal-fluent/time-field.slint";
+export { ToggleText } from "@opal-fluent/widgets.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -169,6 +170,18 @@ export component GalleryWindow inherits Window {
                             TimeField { empty: true; label: "Empty"; }
                             TimeField { value: 5400; enabled: false; label: "Disabled"; }
                             TimeField { value: 0; label: "Length"; error: root.long ? "Enter a time longer than zero, so the countdown has something to count down from." : "Enter a time longer than zero."; }
+                        }
+                        Label { text: "Toggles"; }
+                        ToggleSwitch { checked: true; accessible-label: "Shadow"; }
+                        Rectangle {
+                            background: FluentTheme.control;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            VerticalLayout {
+                                ToggleRow { icon: FluentIcons.search; title: root.long ? "Search the text of every file in every folder, including the ones shared with you" : "Search inside files"; detail: "Finds words in documents as well as names."; checked: true; }
+                                ToggleRow { divided: true; icon: FluentIcons.info; title: "Show tips"; detail: "Only while learning."; enabled: false; }
+                            }
                         }
                         Label { text: "Opacity"; }
                         SliderField { value: root.slider; unit: "%"; label: "Opacity"; edited(v) => { root.slider = v; } moved(v) => { root.slider = v; } }

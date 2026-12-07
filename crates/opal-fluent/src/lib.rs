@@ -109,6 +109,10 @@ pub struct Texts {
     pub time_accept: String,
     /// The picker's button that puts it back.
     pub time_cancel: String,
+    /// A toggle switch's words beside it: "On" and "Off".
+    pub toggle_on: String,
+    /// A switched-off toggle's word.
+    pub toggle_off: String,
 }
 
 /// Runs `f`, for [`install!`] without a guard of the app's own.
@@ -123,7 +127,7 @@ pub fn unguarded<R>(f: impl FnOnce() -> R) -> R {
 ///
 /// The app's generated globals and structs (`HelpTips`, `InfoBarText`,
 /// `TagTools`, `FontTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
-/// `GalleryItem` and `TimeFields`) must be in scope where it is called. A third argument names a function that runs each callback,
+/// `GalleryItem`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
 /// such as one that catches panics (`fn(impl FnOnce() -> R) -> R`).
 #[macro_export]
 macro_rules! install {
@@ -220,6 +224,10 @@ macro_rules! install {
         times.set_accept(words(&texts.time_accept));
         times.set_cancel(words(&texts.time_cancel));
         times.set_twelve_hour($crate::clock::twelve_hour());
+
+        let toggles = window.global::<ToggleText<'_>>();
+        toggles.set_on(words(&texts.toggle_on));
+        toggles.set_off(words(&texts.toggle_off));
 
         let galleries = window.global::<GalleryTools<'_>>();
         galleries.on_filter(move |items, query| {

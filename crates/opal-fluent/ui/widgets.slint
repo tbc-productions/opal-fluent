@@ -1,7 +1,7 @@
 // Small controls shared by the panels, and the one shell every dialog
 // sits in.
 
-import { Button, Slider, LineEdit } from "std-widgets.slint";
+import { Button, Slider, LineEdit, Switch } from "std-widgets.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
 import { FluentIcons } from "icons.slint";
 
@@ -2238,6 +2238,97 @@ export component TagsField inherits VerticalLayout {
                     root.tags = TagTools.remove(root.tags, index);
                     root.edited(root.tags);
                 }
+            }
+        }
+    }
+}
+
+// The words a toggle switch shows beside itself, "On" and "Off", in the
+// app's language.
+export global ToggleText {
+    in property <string> on;
+    in property <string> off;
+}
+
+// Fluent's toggle switch: the switch, then "On" or "Off" after it, so its
+// state reads in words as well as position.
+export component ToggleSwitch inherits Switch {
+    text: self.checked ? ToggleText.on : ToggleText.off;
+}
+
+// A setting that is on or off, as a row of a card (ActionCard): its icon,
+// title and one line saying what it does, anything else it needs (its
+// children, such as a copy button), then the switch at its right edge.
+// Disabled, the whole row greys.
+export component ToggleRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    // Shows the detail in a monospace font (an address, a path).
+    in property <bool> mono-detail;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    // A divider above, for every row but a card's first.
+    in property <bool> divided;
+    callback toggled(on: bool);
+
+    min-height: 60px;
+    opacity: root.enabled ? 1 : 0.45;
+
+    if root.divided: Rectangle {
+        y: 0;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 14px;
+
+        if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            source: root.icon;
+            colorize: FluentTheme.text-muted;
+            accessible-role: none;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+
+            if root.detail != "": Text {
+                text: root.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.caption;
+                font-family: root.mono-detail ? (Platform.os == OperatingSystemType.windows ? "Consolas" : Platform.os == OperatingSystemType.macos ? "Menlo" : "monospace") : "";
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+
+        @children
+
+        ToggleSwitch {
+            y: (parent.height - self.height) / 2;
+            enabled: root.enabled;
+            checked: root.checked;
+            accessible-label: root.title;
+            accessible-description: root.detail;
+            toggled => {
+                root.toggled(self.checked);
             }
         }
     }

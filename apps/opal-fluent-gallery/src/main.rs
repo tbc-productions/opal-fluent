@@ -18,7 +18,7 @@ mod generated {
 
 use generated::{
     ColourTools, FontTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText,
-    Motion, Palette, ParsedColour, TagTools, TimeFields,
+    Motion, Palette, ParsedColour, TagTools, TimeFields, ToggleText,
 };
 
 #[derive(Default)]
@@ -94,6 +94,8 @@ fn texts() -> opal_fluent::Texts {
         time_open_picker: text("Choose a time"),
         time_accept: text("OK"),
         time_cancel: text("Cancel"),
+        toggle_on: text("On"),
+        toggle_off: text("Off"),
     }
 }
 
