@@ -342,7 +342,12 @@ pub mod clock {
         /// 12-hour clock, `H` for 24).
         pub fn twelve_hour() -> bool {
             std::process::Command::new("reg")
-                .args(["query", r"HKCU\Control Panel\International", "/v", "sShortTime"])
+                .args([
+                    "query",
+                    r"HKCU\Control Panel\International",
+                    "/v",
+                    "sShortTime",
+                ])
                 .output()
                 .ok()
                 .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())

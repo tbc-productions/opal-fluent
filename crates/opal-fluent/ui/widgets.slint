@@ -1945,6 +1945,71 @@ export component DialogButton inherits Button {
     min-width: 96px;
 }
 
+// A confirmation dialog's main button when the answer destroys something
+// (deleting, revoking): a primary button in the critical colour instead of
+// the accent. Only for the button that confirms; the action that opens the
+// dialog stays a standard button.
+export component DangerButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <color> fill: FluentTheme.dark ? #ff99a4 : #c42b1c;
+
+    min-width: max(96px, label.preferred-width + 24px);
+    preferred-width: self.min-width;
+    height: 32px;
+
+    face := Rectangle {
+        border-radius: FluentTheme.control-radius;
+        background: !root.enabled ? FluentTheme.control : root.pressed ? root.fill.transparentize(0.2) : touch.has-hover ? root.fill.transparentize(0.1) : root.fill;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        label := Text {
+            text: root.text;
+            color: !root.enabled ? FluentTheme.text-faint : FluentTheme.dark ? #000000e6 : #ffffff;
+            font-size: TypeScale.body;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
 // The space in a DialogFooter between the left and right buttons.
 export component DialogSpacer inherits Rectangle {
     horizontal-stretch: 1;
@@ -2323,6 +2388,7 @@ export component ToggleRow inherits Rectangle {
 
         ToggleSwitch {
             y: (parent.height - self.height) / 2;
+            height: self.preferred-height;
             enabled: root.enabled;
             checked: root.checked;
             accessible-label: root.title;
