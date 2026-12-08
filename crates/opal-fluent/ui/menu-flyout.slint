@@ -217,6 +217,7 @@ export component MenuFlyout inherits Rectangle {
                             background: self.choosable && (index == root.highlight || touch.has-hover) ? FluentTheme.tab-hover : transparent;
                             accessible-role: list-item;
                             accessible-label: item.text;
+                            accessible-description: item.tooltip;
                             accessible-item-selected: item.checked;
                             accessible-enabled: item.enabled;
                             accessible-action-default => {
