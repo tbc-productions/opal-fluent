@@ -94,9 +94,18 @@ global MenuLook {
 export global Menus {
     // Draw the menus as Windows 11 does, rather than with Slint's own.
     in property <bool> own;
-    // The right button is down (the app tells the menus, for `own`, so a
-    // menu opened by a right-click can catch it before what is under it).
+    // The right and left buttons are down (the app tells the menus, for
+    // `own`, so a menu opened by a right-click can catch it before what is
+    // under it, and a press that closes a menu can go on).
     in property <bool> right-down;
+    in property <bool> left-down;
+    // A press that closed a menu is going on to what is under it, until
+    // its button is let go.
+    in-out property <bool> passing;
+    // Hands a press that closed a menu on to what is under it, at `x`,
+    // `y` in the window: as in Windows, the click that closes a menu also
+    // reaches what it lands on.
+    callback pass-press(x: length, y: length, right: bool);
     // The window's size, so a menu stays inside it.
     in property <length> window-width;
     in property <length> window-height;
@@ -1004,6 +1013,9 @@ export component ChoiceMenuBar {
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down {
                     root.close-all();
+                    if event.button == PointerEventButton.left || event.button == PointerEventButton.right {
+                        Menus.pass-press(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y, event.button == PointerEventButton.right);
+                    }
                 }
             }
         }
@@ -1241,9 +1253,22 @@ export component ChoiceMenu inherits ContextMenuArea {
     property <int> focus-serial;
     property <length> room-x: Menus.window-width > 0 ? Menus.window-width : 100000px;
     property <length> room-y: Menus.window-height > 0 ? Menus.window-height : 100000px;
+    // Closed by the press still going on: the click that closes a menu on
+    // the button that opened it doesn't open it again.
+    property <bool> dismissed;
+    property <bool> passing: Menus.passing;
+    changed passing => {
+        if !self.passing {
+            root.dismissed = false;
+        }
+    }
 
     public function open(at: Point) {
         if Menus.own {
+            if root.dismissed && Menus.passing && !Menus.right-down {
+                root.dismissed = false;
+                return;
+            }
             root.show-own(at, false);
         } else {
             root.show(at);
@@ -1574,6 +1599,11 @@ export component ChoiceMenu inherits ContextMenuArea {
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down {
                     root.close-own();
+                    if event.button == PointerEventButton.left || event.button == PointerEventButton.right {
+                        root.dismissed = true;
+                        // The layer covers the window from its top left.
+                        Menus.pass-press(self.mouse-x, self.mouse-y, event.button == PointerEventButton.right);
+                    }
                 }
             }
         }

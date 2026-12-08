@@ -285,14 +285,88 @@ macro_rules! install {
         };
         {
             let weak = ::slint::ComponentHandle::as_weak(window);
-            $crate::menus::watch_right_button(
+            $crate::menus::watch_buttons(
                 ::std::ptr::from_ref(window.window()) as usize,
-                move |down| {
+                move |right, down| {
                     weak.upgrade()
-                        .map(|window| window.global::<Menus<'_>>().set_right_down(down))
+                        .map(|window| {
+                            let menus = window.global::<Menus<'_>>();
+                            if right {
+                                menus.set_right_down(down);
+                            } else {
+                                menus.set_left_down(down);
+                            }
+                            // A press handed on is over once its button is
+                            // let go and the window has had the release.
+                            if !down && menus.get_passing() {
+                                let weak = ::slint::ComponentHandle::as_weak(&window);
+                                ::slint::Timer::single_shot(
+                                    ::std::time::Duration::ZERO,
+                                    move || {
+                                        if let ::std::option::Option::Some(window) = weak.upgrade()
+                                        {
+                                            window.global::<Menus<'_>>().set_passing(false);
+                                        }
+                                    },
+                                );
+                            }
+                        })
                         .is_some()
                 },
             );
+        }
+        {
+            let weak = ::slint::ComponentHandle::as_weak(window);
+            menus.on_pass_press(move |x, y, right| {
+                let weak = weak.clone();
+                // Once the menu has closed and this press is done with.
+                ::slint::Timer::single_shot(::std::time::Duration::ZERO, move || {
+                    $guard(|| {
+                        let ::std::option::Option::Some(window) = weak.upgrade() else {
+                            return;
+                        };
+                        let menus = window.global::<Menus<'_>>();
+                        let held = if right {
+                            menus.get_right_down()
+                        } else {
+                            menus.get_left_down()
+                        };
+                        menus.set_passing(true);
+                        if right {
+                            menus.set_right_down(true);
+                        }
+                        // The press again, for what is there: its release
+                        // too when the button is no longer held, or the
+                        // real release follows.
+                        let position = ::slint::LogicalPosition::new(x, y);
+                        let button = if right {
+                            ::slint::platform::PointerEventButton::Right
+                        } else {
+                            ::slint::platform::PointerEventButton::Left
+                        };
+                        let shown = window.window();
+                        shown.dispatch_event(::slint::platform::WindowEvent::PointerMoved {
+                            position,
+                        });
+                        shown.dispatch_event(::slint::platform::WindowEvent::PointerPressed {
+                            position,
+                            button,
+                        });
+                        if !held {
+                            shown.dispatch_event(::slint::platform::WindowEvent::PointerReleased {
+                                position,
+                                button,
+                            });
+                        }
+                        if !held {
+                            if right {
+                                menus.set_right_down(false);
+                            }
+                            menus.set_passing(false);
+                        }
+                    });
+                });
+            });
         }
         menus.on_access_key(move |title| $guard(|| $crate::menus::access_key(&title).into()));
         menus.on_find(move |choices, letter, after| {
@@ -499,33 +573,33 @@ pub mod menus {
         items.iter().filter(|item| matches(item, letter)).count()
     }
 
-    type RightButton = Box<dyn Fn(bool) -> bool>;
+    type Buttons = Box<dyn Fn(bool, bool) -> bool>;
 
     std::thread_local! {
-        /// What tells each window's `Menus` the right button is down,
-        /// by the window's address.
-        static RIGHT_BUTTON: std::cell::RefCell<Vec<(usize, RightButton)>> =
+        /// What tells each window's `Menus` a button went down or up, by
+        /// the window's address.
+        static BUTTONS: std::cell::RefCell<Vec<(usize, Buttons)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
 
-    /// Has `tell` called with whether the right button is down in the
-    /// window at `window` (the address of its `slint::Window`), from
-    /// [`right_button`]. `tell` returns false once the window is gone.
-    /// `install!` does this for each window.
-    pub fn watch_right_button(window: usize, tell: impl Fn(bool) -> bool + 'static) {
-        RIGHT_BUTTON.with_borrow_mut(|all| {
+    /// Has `tell` called with each change to the right button (`true`) or
+    /// the left, and whether it is down, in the window at `window` (the
+    /// address of its `slint::Window`), from [`button`]. `tell` returns
+    /// false once the window is gone. `install!` does this for each window.
+    pub fn watch_buttons(window: usize, tell: impl Fn(bool, bool) -> bool + 'static) {
+        BUTTONS.with_borrow_mut(|all| {
             all.retain(|(at, _)| *at != window);
             all.push((window, Box::new(tell)));
         });
     }
 
     /// Tells the window at `window` (the address of its `slint::Window`)
-    /// that the right button went down or up. Call it before the window
-    /// handles the press, so a menu opened by a right-click catches it
-    /// before what is under it.
-    pub fn right_button(window: usize, down: bool) {
-        RIGHT_BUTTON.with_borrow_mut(|all| {
-            all.retain(|(at, tell)| *at != window || tell(down));
+    /// that the right button (`right`) or the left went down or up. Call it
+    /// before the window handles the press, so a menu opened by a
+    /// right-click catches it before what is under it.
+    pub fn button(window: usize, right: bool, down: bool) {
+        BUTTONS.with_borrow_mut(|all| {
+            all.retain(|(at, tell)| *at != window || tell(right, down));
         });
     }
 
