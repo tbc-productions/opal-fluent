@@ -741,8 +741,9 @@ export component EmptyState inherits Rectangle {
 
             if !root.icon-only && root.title != "": Text {
                 text: root.title;
-                color: FluentTheme.text;
-                font-size: TypeScale.subtitle;
+                // Quiet: it says what's missing without drawing the eye.
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
                 font-weight: 600;
                 horizontal-alignment: center;
                 wrap: word-wrap;
@@ -1998,6 +1999,95 @@ export component DangerButton inherits Rectangle {
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// A standard button that opens a menu: an optional icon, the label and a
+// chevron. The caller shows its menu under the button on `clicked`, and
+// sets `open` while it shows.
+export component MenuButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> open;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: !root.enabled ? FluentTheme.text-faint : root.pressed ? FluentTheme.text-muted : FluentTheme.text;
+
+    min-width: row.preferred-width;
+    preferred-width: row.preferred-width;
+    height: 32px;
+
+    face := Rectangle {
+        border-radius: FluentTheme.control-radius;
+        border-width: 1px;
+        border-color: FluentTheme.card-stroke;
+        background: !root.enabled ? FluentTheme.control : root.pressed || root.open ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+        animate background { duration: Motion.hover; easing: ease; }
+
+        row := HorizontalLayout {
+            padding-left: 11px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: center;
+            if root.icon.width > 0: Image {
+                source: root.icon;
+                colorize: root.ink;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            label := Text {
+                text: root.text;
+                color: root.ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Image {
+                source: FluentIcons.chevron-down;
+                colorize: root.ink;
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-expanded: root.open;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
                 root.clicked();
                 return accept;
             }

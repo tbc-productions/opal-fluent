@@ -15,7 +15,9 @@
 // are off), Home and End go to the first and last, Return or Space chooses
 // and Escape closes. A click beside it closes it. It fades in and grows a
 // little from its bottom-left corner, out of what opened it; it closes at
-// once, and with `Motion.reduce` it only fades.
+// once, and with `Motion.reduce` it only fades. A menu taller than the
+// room above (or below) its opener scrolls, starting at the end nearest
+// the opener, and the highlighted item is kept in view.
 
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
@@ -24,12 +26,15 @@ import { FluentTheme, Motion, TypeScale } from "theme.slint";
 // are ignored), and `heading` names the items under it, in small muted
 // words, and can't be chosen. `checked` shows a tick (for a choice among
 // several, or a switch); `enabled: false` greys it and it can't be chosen.
+// `tooltip`, when not empty, shows on hover: the whole of words the menu
+// may cut short, or why an item is off.
 export struct MenuFlyoutItem {
     text: string,
     checked: bool,
     enabled: bool,
     separator: bool,
     heading: bool,
+    tooltip: string,
 }
 
 export component MenuFlyout inherits Rectangle {
@@ -39,8 +44,9 @@ export component MenuFlyout inherits Rectangle {
     // Room for ticks at the start of each line: on when any item can be
     // ticked, so the words line up whether ticked or not.
     in property <bool> checks;
-    // How wide the window is, so the menu stays inside it.
+    // How wide and tall the window is, so the menu stays inside it.
     in property <length> window-width;
+    in property <length> window-height;
     // Space between the menu's bottom edge and `bottom`.
     in property <length> gap: 4px;
     callback activated(index: int);
@@ -115,7 +121,9 @@ export component MenuFlyout inherits Rectangle {
 
     popup := PopupWindow {
         property <length> card-width: clamp(column.preferred-width, 160px, 400px);
-        property <length> card-height: column.preferred-height;
+        // The room between the opener and the window's far edge.
+        property <length> room: root.below ? (root.window-height > 0 ? root.window-height - root.bottom - root.gap - 4px : column.preferred-height) : root.bottom - root.gap - 4px;
+        property <length> card-height: min(column.preferred-height, max(root.row-height + 10px, self.room));
         width: self.card-width;
         height: self.card-height;
         x: max(4px, min(root.opener-x, root.window-width - self.card-width - 4px));
@@ -173,59 +181,91 @@ export component MenuFlyout inherits Rectangle {
                     root.entered = true;
                 }
 
-                column := VerticalLayout {
-                    padding: 4px;
-                    for item[index] in root.items: Rectangle {
-                        property <bool> choosable: !item.separator && !item.heading && item.enabled;
-                        height: item.separator ? root.separator-height : item.heading ? 28px : root.row-height;
-                        // As wide as its words, so the menu fits the widest.
-                        preferred-width: item.separator ? 0 : words.preferred-width + 12px + 16px + (root.checks && !item.heading ? 24px : 0);
-                        border-radius: FluentTheme.control-radius;
-                        background: self.choosable && (index == root.highlight || touch.has-hover) ? FluentTheme.tab-hover : transparent;
-                        accessible-role: list-item;
-                        accessible-label: item.text;
-                        accessible-item-selected: item.checked;
-                        accessible-enabled: item.enabled;
-                        accessible-action-default => {
-                            root.choose(index);
+                scroller := Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: column.preferred-height;
+                    // A menu that opens upwards starts at its end, the part
+                    // nearest what opened it.
+                    init => {
+                        if !root.below {
+                            self.content-y = min(0, self.height - column.preferred-height);
                         }
+                    }
 
-                        if item.separator: Rectangle {
-                            x: -4px;
-                            width: parent.width + 8px;
-                            height: 1px;
-                            background: FluentTheme.divider;
-                        }
-
-                        if root.checks && item.checked: Image {
-                            x: 12px;
-                            width: 16px;
-                            height: 16px;
-                            source: FluentIcons.checkmark;
-                            colorize: item.enabled ? FluentTheme.text : FluentTheme.text-faint;
-                            accessible-role: none;
-                        }
-
-                        words := Text {
-                            x: 12px + (root.checks && !item.heading ? 24px : 0);
-                            width: parent.width - self.x - 16px;
-                            visible: !item.separator;
-                            text: item.text;
-                            color: item.heading ? FluentTheme.text-muted : item.enabled ? FluentTheme.text : FluentTheme.text-faint;
-                            font-size: item.heading ? TypeScale.caption : TypeScale.body-compact;
-                            font-weight: item.heading ? 600 : 400;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            accessible-role: none;
-                        }
-
-                        touch := TouchArea {
-                            enabled: parent.choosable;
-                            moved => {
-                                root.highlight = index;
+                    column := VerticalLayout {
+                        width: parent.width;
+                        padding: 4px;
+                        for item[index] in root.items: Rectangle {
+                            property <bool> choosable: !item.separator && !item.heading && item.enabled;
+                            // The highlighted item scrolls into view.
+                            property <bool> lit: index == root.highlight;
+                            changed lit => {
+                                if self.lit {
+                                    if self.y + scroller.content-y < 0 {
+                                        scroller.content-y = -self.y;
+                                    } else if self.y + self.height + scroller.content-y > scroller.height {
+                                        scroller.content-y = scroller.height - self.y - self.height;
+                                    }
+                                }
                             }
-                            clicked => {
+                            height: item.separator ? root.separator-height : item.heading ? 28px : root.row-height;
+                            // As wide as its words, so the menu fits the widest.
+                            preferred-width: item.separator ? 0 : words.preferred-width + 12px + 16px + (root.checks && !item.heading ? 24px : 0);
+                            border-radius: FluentTheme.control-radius;
+                            background: self.choosable && (index == root.highlight || touch.has-hover) ? FluentTheme.tab-hover : transparent;
+                            accessible-role: list-item;
+                            accessible-label: item.text;
+                            accessible-item-selected: item.checked;
+                            accessible-enabled: item.enabled;
+                            accessible-action-default => {
                                 root.choose(index);
+                            }
+
+                            if item.separator: Rectangle {
+                                x: -4px;
+                                width: parent.width + 8px;
+                                height: 1px;
+                                background: FluentTheme.divider;
+                            }
+
+                            if root.checks && item.checked: Image {
+                                x: 12px;
+                                width: 16px;
+                                height: 16px;
+                                source: FluentIcons.checkmark;
+                                colorize: item.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                                accessible-role: none;
+                            }
+
+                            words := Text {
+                                x: 12px + (root.checks && !item.heading ? 24px : 0);
+                                width: parent.width - self.x - 16px;
+                                visible: !item.separator;
+                                text: item.text;
+                                color: item.heading ? FluentTheme.text-muted : item.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                                font-size: item.heading ? TypeScale.caption : TypeScale.body-compact;
+                                font-weight: item.heading ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+
+                            touch := TouchArea {
+                                enabled: parent.choosable || item.tooltip != "";
+                                moved => {
+                                    if parent.choosable {
+                                        root.highlight = index;
+                                    }
+                                }
+                                clicked => {
+                                    root.choose(index);
+                                }
+                            }
+
+                            if item.tooltip != "": Tooltip {
+                                text: @markdown("\{item.tooltip}");
                             }
                         }
                     }

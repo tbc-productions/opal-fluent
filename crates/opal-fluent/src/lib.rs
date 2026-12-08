@@ -129,7 +129,7 @@ pub fn unguarded<R>(f: impl FnOnce() -> R) -> R {
 ///
 /// The app's generated globals and structs (`HelpTips`, `InfoBarText`,
 /// `TagTools`, `FontTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
-/// `GalleryItem`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
+/// `GalleryItem`, `Menus`, `MenuChoice`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
 /// such as one that catches panics (`fn(impl FnOnce() -> R) -> R`).
 #[macro_export]
 macro_rules! install {
@@ -246,6 +246,150 @@ macro_rules! install {
                 ::slint::ModelRc::new(::slint::VecModel::from(found))
             })
         });
+        let menus = window.global::<Menus<'_>>();
+        let menu_items =
+            |choices: &::slint::ModelRc<MenuChoice>| -> ::std::vec::Vec<$crate::menus::Item> {
+                choices
+                    .iter()
+                    .map(|choice| $crate::menus::Item {
+                        title: choice.text.to_string(),
+                        choosable: !choice.disabled && !choice.separator,
+                    })
+                    .collect()
+            };
+        let menu_lines =
+            |choices: &::slint::ModelRc<MenuChoice>| -> ::std::vec::Vec<$crate::menus::Line> {
+                choices
+                    .iter()
+                    .map(|choice| $crate::menus::Line {
+                        level: choice.level,
+                        hidden: choice.hidden,
+                        separator: choice.separator,
+                    })
+                    .collect()
+            };
+        let menu_parent = |parent: i32| usize::try_from(parent).ok();
+        let menu_place = |at: usize| i32::try_from(at).unwrap_or(-1);
+        let menu_pick = move |choices: &::slint::ModelRc<MenuChoice>, shown: &[(usize, bool)]| {
+            let picked: ::std::vec::Vec<MenuChoice> = shown
+                .iter()
+                .filter_map(|&(at, submenu)| {
+                    choices.row_data(at).map(|mut choice| {
+                        choice.submenu = submenu;
+                        choice.at = menu_place(at);
+                        choice
+                    })
+                })
+                .collect();
+            ::slint::ModelRc::new(::slint::VecModel::from(picked))
+        };
+        {
+            let weak = ::slint::ComponentHandle::as_weak(window);
+            $crate::menus::watch_right_button(
+                ::std::ptr::from_ref(window.window()) as usize,
+                move |down| {
+                    weak.upgrade()
+                        .map(|window| window.global::<Menus<'_>>().set_right_down(down))
+                        .is_some()
+                },
+            );
+        }
+        menus.on_access_key(move |title| $guard(|| $crate::menus::access_key(&title).into()));
+        menus.on_find(move |choices, letter, after| {
+            $guard(|| {
+                let after = usize::try_from(after).ok();
+                $crate::menus::find(&menu_items(&choices), &letter, after)
+                    .and_then(|at| i32::try_from(at + 1).ok())
+                    .unwrap_or(0)
+            })
+        });
+        menus.on_count(move |choices, letter| {
+            $guard(|| {
+                i32::try_from($crate::menus::count(&menu_items(&choices), &letter))
+                    .unwrap_or(i32::MAX)
+            })
+        });
+        menus.on_entries(move |choices, parent| {
+            $guard(|| {
+                let shown: ::std::vec::Vec<(usize, bool)> =
+                    $crate::menus::children(&menu_lines(&choices), menu_parent(parent))
+                        .into_iter()
+                        .map(|shown| (shown.at, shown.submenu))
+                        .collect();
+                menu_pick(&choices, &shown)
+            })
+        });
+        menus.on_run(move |choices, parent, slot| {
+            $guard(|| {
+                let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+                let shown: ::std::vec::Vec<(usize, bool)> =
+                    $crate::menus::run(&menu_lines(&choices), menu_parent(parent), slot)
+                        .into_iter()
+                        .map(|at| (at, false))
+                        .collect();
+                menu_pick(&choices, &shown)
+            })
+        });
+        menus.on_join(move |parts| {
+            $guard(|| {
+                let all: ::std::vec::Vec<MenuChoice> = parts
+                    .iter()
+                    .flat_map(|part| part.iter().collect::<::std::vec::Vec<_>>())
+                    .collect();
+                ::slint::ModelRc::new(::slint::VecModel::from(all))
+            })
+        });
+        menus.on_list(move |texts, level, id| {
+            $guard(|| {
+                let all: ::std::vec::Vec<MenuChoice> = texts
+                    .iter()
+                    .enumerate()
+                    .map(|(at, text)| MenuChoice {
+                        id: ::std::format!("{id}{at}").into(),
+                        text,
+                        level,
+                        ..::std::default::Default::default()
+                    })
+                    .collect();
+                ::slint::ModelRc::new(::slint::VecModel::from(all))
+            })
+        });
+        menus.on_ticked_list(move |texts, ticked, level, id| {
+            $guard(|| {
+                let all: ::std::vec::Vec<MenuChoice> = texts
+                    .iter()
+                    .enumerate()
+                    .map(|(at, text)| MenuChoice {
+                        id: ::std::format!("{id}{at}").into(),
+                        text,
+                        level,
+                        checkable: true,
+                        checked: usize::try_from(ticked).is_ok_and(|ticked| ticked == at),
+                        ..::std::default::Default::default()
+                    })
+                    .collect();
+                ::slint::ModelRc::new(::slint::VecModel::from(all))
+            })
+        });
+        menus.on_submenu(move |choices, parent, slot| {
+            $guard(|| {
+                let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+                let shown: ::std::vec::Vec<(usize, bool)> =
+                    $crate::menus::head(&menu_lines(&choices), menu_parent(parent), slot)
+                        .into_iter()
+                        .map(|at| (at, true))
+                        .collect();
+                menu_pick(&choices, &shown)
+            })
+        });
+        menus.on_head(move |choices, parent, slot| {
+            $guard(|| {
+                let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+                $crate::menus::head(&menu_lines(&choices), menu_parent(parent), slot)
+                    .map_or(-1, menu_place)
+            })
+        });
+
         galleries.on_shown_count(move |items, group| {
             $guard(|| {
                 let count = items
@@ -304,6 +448,175 @@ pub mod tags {
             all.remove(index);
         }
         all.join(", ")
+    }
+}
+
+/// Access keys in menus, as Windows finds them for items without one of
+/// their own: the first letter or digit of an item's title.
+pub mod menus {
+    /// A menu item, as far as access keys go.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Item {
+        /// What the item says.
+        pub title: String,
+        /// Whether it can be chosen (not a separator, not turned off).
+        pub choosable: bool,
+    }
+
+    /// The letter or digit that chooses an item titled `title`, in
+    /// capitals, as its key tip shows it: the first one in the title.
+    /// Empty when there is none.
+    #[must_use]
+    pub fn access_key(title: &str) -> String {
+        title
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map_or_default(|c| c.to_uppercase().collect())
+    }
+
+    fn matches(item: &Item, letter: &str) -> bool {
+        let letter = letter.to_lowercase();
+        item.choosable
+            && letter.chars().count() == 1
+            && letter.chars().all(char::is_alphanumeric)
+            && access_key(&item.title).to_lowercase() == letter
+    }
+
+    /// The next item after `after` (from the start when `None`), wrapping
+    /// round, that `letter` chooses.
+    #[must_use]
+    pub fn find(items: &[Item], letter: &str, after: Option<usize>) -> Option<usize> {
+        let count = items.len();
+        let start = after.map_or(0, |at| at + 1);
+        (0..count)
+            .map(|step| (start + step) % count)
+            .find(|&at| matches(&items[at], letter))
+    }
+
+    /// How many items `letter` chooses.
+    #[must_use]
+    pub fn count(items: &[Item], letter: &str) -> usize {
+        items.iter().filter(|item| matches(item, letter)).count()
+    }
+
+    type RightButton = Box<dyn Fn(bool) -> bool>;
+
+    std::thread_local! {
+        /// What tells each window's `Menus` the right button is down,
+        /// by the window's address.
+        static RIGHT_BUTTON: std::cell::RefCell<Vec<(usize, RightButton)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Has `tell` called with whether the right button is down in the
+    /// window at `window` (the address of its `slint::Window`), from
+    /// [`right_button`]. `tell` returns false once the window is gone.
+    /// `install!` does this for each window.
+    pub fn watch_right_button(window: usize, tell: impl Fn(bool) -> bool + 'static) {
+        RIGHT_BUTTON.with_borrow_mut(|all| {
+            all.retain(|(at, _)| *at != window);
+            all.push((window, Box::new(tell)));
+        });
+    }
+
+    /// Tells the window at `window` (the address of its `slint::Window`)
+    /// that the right button went down or up. Call it before the window
+    /// handles the press, so a menu opened by a right-click catches it
+    /// before what is under it.
+    pub fn right_button(window: usize, down: bool) {
+        RIGHT_BUTTON.with_borrow_mut(|all| {
+            all.retain(|(at, tell)| *at != window || tell(down));
+        });
+    }
+
+    /// A line of a menu written as a list, as far as its shape goes: how
+    /// deep it is (0 for the top, 1 inside the submenu of the line above
+    /// it at 0, and so on), and whether it is left out or a divider.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Line {
+        /// How deep the line is.
+        pub level: i32,
+        /// Left out of the menu for now.
+        pub hidden: bool,
+        /// A divider rather than an item.
+        pub separator: bool,
+    }
+
+    /// A line shown in a menu: where it is in the list, and whether it
+    /// opens a submenu.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Shown {
+        /// Its place in the list.
+        pub at: usize,
+        /// It opens a submenu (it has lines under it that show).
+        pub submenu: bool,
+    }
+
+    /// The lines shown directly in the menu that `parent` opens (the top
+    /// menu for `None`), as Slint and Windows show them: no hidden lines,
+    /// no line whose own lines are all hidden, and no divider at either
+    /// end or straight after another.
+    #[must_use]
+    pub fn children(lines: &[Line], parent: Option<usize>) -> Vec<Shown> {
+        let (start, level) = match parent {
+            Some(at) if at < lines.len() => (at + 1, lines[at].level + 1),
+            Some(_) => return Vec::new(),
+            None => (0, 0),
+        };
+        let mut shown: Vec<Shown> = Vec::new();
+        let mut at = start;
+        while at < lines.len() && lines[at].level >= level {
+            let line = lines[at];
+            let mut end = at + 1;
+            while end < lines.len() && lines[end].level > line.level {
+                end += 1;
+            }
+            if line.level == level && !line.hidden {
+                let below = &lines[at + 1..end];
+                let written = below.iter().any(|l| l.level == level + 1);
+                let submenu = written && !children(lines, Some(at)).is_empty();
+                if line.separator {
+                    if shown.last().is_some_and(|last| !lines[last.at].separator) {
+                        shown.push(Shown { at, submenu: false });
+                    }
+                } else if submenu
+                    || !written
+                    || below.iter().any(|l| l.level == level + 1 && !l.hidden)
+                {
+                    // A submenu whose lines are all hidden is left out; one
+                    // written with no lines at all is an item.
+                    shown.push(Shown { at, submenu });
+                }
+            }
+            at = end;
+        }
+        if shown.last().is_some_and(|last| lines[last.at].separator) {
+            shown.pop();
+        }
+        shown
+    }
+
+    /// The `slot`th run of items between submenus in the menu that
+    /// `parent` opens, for drawing with Slint's own menus, which can't
+    /// mix items and submenus in one list: the items before the first
+    /// submenu are run 0, those after it run 1, and so on.
+    #[must_use]
+    pub fn run(lines: &[Line], parent: Option<usize>, slot: usize) -> Vec<usize> {
+        children(lines, parent)
+            .split(|shown| shown.submenu)
+            .nth(slot)
+            .map_or_default(|items| items.iter().map(|shown| shown.at).collect())
+    }
+
+    /// The `slot`th submenu in the menu that `parent` opens, as its place
+    /// in the list.
+    #[must_use]
+    pub fn head(lines: &[Line], parent: Option<usize>, slot: usize) -> Option<usize> {
+        children(lines, parent)
+            .into_iter()
+            .filter(|shown| shown.submenu)
+            .nth(slot)
+            .map(|shown| shown.at)
     }
 }
 
@@ -465,7 +778,66 @@ pub mod colour {
 
 #[cfg(test)]
 mod tests {
-    use super::{colour, fonts, tags};
+    use super::{colour, fonts, menus, tags};
+
+    #[test]
+    fn menu_access_keys() {
+        let item = |title: &str, choosable| menus::Item {
+            title: title.to_owned(),
+            choosable,
+        };
+        assert_eq!(menus::access_key("“Recent” services"), "R");
+        assert_eq!(menus::access_key("…"), "");
+        let list = [
+            item("Save", true),
+            item("Save as…", true),
+            item("Print", false),
+            item("Properties", true),
+        ];
+        assert_eq!(menus::find(&list, "s", None), Some(0));
+        assert_eq!(menus::find(&list, "S", Some(0)), Some(1));
+        assert_eq!(menus::find(&list, "s", Some(1)), Some(0));
+        // Items that can't be chosen are passed over.
+        assert_eq!(menus::find(&list, "p", None), Some(3));
+        assert_eq!(menus::count(&list, "p"), 1);
+        assert_eq!(menus::count(&list, "s"), 2);
+        // Keys that aren't letters, such as the arrows, choose nothing.
+        assert_eq!(menus::find(&list, "\u{f700}", None), None);
+        assert_eq!(menus::find(&[], "a", None), None);
+    }
+
+    #[test]
+    fn menu_shapes() {
+        let line = |level, hidden, separator| menus::Line {
+            level,
+            hidden,
+            separator,
+        };
+        let lines = [
+            line(0, false, true),  // 0: a divider first, dropped
+            line(0, false, false), // 1: an item
+            line(0, false, false), // 2: a submenu
+            line(1, false, false), // 3
+            line(1, true, false),  // 4: hidden
+            line(0, false, true),  // 5: a divider
+            line(0, false, true),  // 6: a second divider, dropped
+            line(0, false, false), // 7: a submenu with every line hidden
+            line(1, true, false),  // 8
+            line(0, false, false), // 9: written as a submenu with no lines
+            line(0, true, false),  // 10: hidden
+            line(0, false, true),  // 11: a divider last, dropped
+        ];
+        let shown = menus::children(&lines, None);
+        let at: Vec<usize> = shown.iter().map(|s| s.at).collect();
+        assert_eq!(at, [1, 2, 5, 9]);
+        assert!(shown[1].submenu && !shown[0].submenu && !shown[3].submenu);
+        assert_eq!(menus::children(&lines, Some(2)).len(), 1);
+        assert_eq!(menus::run(&lines, None, 0), [1]);
+        assert_eq!(menus::head(&lines, None, 0), Some(2));
+        assert_eq!(menus::run(&lines, None, 1), [5, 9]);
+        assert_eq!(menus::head(&lines, None, 1), None);
+        assert_eq!(menus::run(&lines, None, 2), Vec::<usize>::new());
+    }
 
     #[test]
     fn nearest_font() {
