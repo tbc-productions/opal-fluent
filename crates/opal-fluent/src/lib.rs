@@ -84,6 +84,37 @@ pub struct Texts {
     pub colour_none: String,
     /// The heading over a picker's named colours, such as "Theme colours".
     pub colour_swatches: String,
+    /// A time field's parts, read out: "hours", "minutes", "seconds" and
+    /// "am or pm".
+    pub time_hours: String,
+    /// A time field's minutes, read out.
+    pub time_minutes: String,
+    /// A time field's seconds, read out.
+    pub time_seconds: String,
+    /// A time field's am or pm part, read out.
+    pub time_period: String,
+    /// An empty time field's parts, such as "hh", "mm" and "ss".
+    pub time_hours_empty: String,
+    /// An empty minutes part ("mm").
+    pub time_minutes_empty: String,
+    /// An empty seconds part ("ss").
+    pub time_seconds_empty: String,
+    /// A 12-hour clock's "am" and "pm".
+    pub time_am: String,
+    /// A 12-hour clock's "pm".
+    pub time_pm: String,
+    /// The time field's clock button, and its picker's buttons.
+    pub time_open_picker: String,
+    /// A time field's clear button ("Clear time").
+    pub time_clear: String,
+    /// The picker's button that keeps the time.
+    pub time_accept: String,
+    /// The picker's button that puts it back.
+    pub time_cancel: String,
+    /// A toggle switch's words beside it: "On" and "Off".
+    pub toggle_on: String,
+    /// A switched-off toggle's word.
+    pub toggle_off: String,
 }
 
 /// Runs `f`, for [`install!`] without a guard of the app's own.
@@ -98,7 +129,7 @@ pub fn unguarded<R>(f: impl FnOnce() -> R) -> R {
 ///
 /// The app's generated globals and structs (`HelpTips`, `InfoBarText`,
 /// `TagTools`, `FontTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
-/// `GalleryItem`, `Menus` and `MenuChoice`) must be in scope where it is called. A third argument names a function that runs each callback,
+/// `GalleryItem`, `Menus`, `MenuChoice`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
 /// such as one that catches panics (`fn(impl FnOnce() -> R) -> R`).
 #[macro_export]
 macro_rules! install {
@@ -180,6 +211,26 @@ macro_rules! install {
         colours.set_cancel_text(words(&texts.colour_cancel));
         colours.set_none_text(words(&texts.colour_none));
         colours.set_swatches_label(words(&texts.colour_swatches));
+
+        let times = window.global::<TimeFields<'_>>();
+        times.set_hours(words(&texts.time_hours));
+        times.set_minutes(words(&texts.time_minutes));
+        times.set_seconds(words(&texts.time_seconds));
+        times.set_period(words(&texts.time_period));
+        times.set_hours_empty(words(&texts.time_hours_empty));
+        times.set_minutes_empty(words(&texts.time_minutes_empty));
+        times.set_seconds_empty(words(&texts.time_seconds_empty));
+        times.set_am(words(&texts.time_am));
+        times.set_pm(words(&texts.time_pm));
+        times.set_open_picker(words(&texts.time_open_picker));
+        times.set_clear(words(&texts.time_clear));
+        times.set_accept(words(&texts.time_accept));
+        times.set_cancel(words(&texts.time_cancel));
+        times.set_twelve_hour($crate::clock::twelve_hour());
+
+        let toggles = window.global::<ToggleText<'_>>();
+        toggles.set_on(words(&texts.toggle_on));
+        toggles.set_off(words(&texts.toggle_off));
 
         let galleries = window.global::<GalleryTools<'_>>();
         galleries.on_filter(move |items, query| {
@@ -318,6 +369,17 @@ macro_rules! install {
                     })
                     .collect();
                 ::slint::ModelRc::new(::slint::VecModel::from(all))
+            })
+        });
+        menus.on_submenu(move |choices, parent, slot| {
+            $guard(|| {
+                let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+                let shown: ::std::vec::Vec<(usize, bool)> =
+                    $crate::menus::head(&menu_lines(&choices), menu_parent(parent), slot)
+                        .into_iter()
+                        .map(|at| (at, true))
+                        .collect();
+                menu_pick(&choices, &shown)
             })
         });
         menus.on_head(move |choices, parent, slot| {
@@ -555,6 +617,106 @@ pub mod menus {
             .filter(|shown| shown.submenu)
             .nth(slot)
             .map(|shown| shown.at)
+    }
+}
+
+/// The system's clock.
+pub mod clock {
+    /// Whether the system shows times on a 12-hour clock with am and pm,
+    /// read afresh on each call.
+    #[must_use]
+    pub fn twelve_hour() -> bool {
+        system::twelve_hour()
+    }
+
+    #[cfg(target_os = "macos")]
+    mod system {
+        /// macOS: the user's own choice (System Settings › General ›
+        /// Date & Time), else what the region's time format has.
+        pub fn twelve_hour() -> bool {
+            let read = |key: &str| {
+                std::process::Command::new("defaults")
+                    .args(["read", "-g", key])
+                    .output()
+                    .ok()
+                    .filter(|out| out.status.success())
+                    .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+            };
+            if read("AppleICUForce24HourTime").as_deref() == Some("1") {
+                return false;
+            }
+            if read("AppleICUForce12HourTime").as_deref() == Some("1") {
+                return true;
+            }
+            read("AppleLocale").is_some_and(|locale| super::region_twelve_hour(&locale))
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    mod system {
+        /// Windows: the short time format the user has set (`h` for a
+        /// 12-hour clock, `H` for 24).
+        pub fn twelve_hour() -> bool {
+            std::process::Command::new("reg")
+                .args([
+                    "query",
+                    r"HKCU\Control Panel\International",
+                    "/v",
+                    "sShortTime",
+                ])
+                .output()
+                .ok()
+                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                .and_then(|text| {
+                    text.lines()
+                        .find(|line| line.contains("sShortTime"))
+                        .and_then(|line| line.split_whitespace().last().map(str::to_owned))
+                })
+                .is_some_and(|format| format.contains('h') && !format.contains('H'))
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    mod system {
+        /// Linux and the rest: the region in `LC_TIME` (or `LC_ALL`,
+        /// `LANG`).
+        pub fn twelve_hour() -> bool {
+            ["LC_ALL", "LC_TIME", "LANG"]
+                .iter()
+                .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
+                .is_some_and(|locale| super::region_twelve_hour(&locale))
+        }
+    }
+
+    /// Whether a locale such as `en_US` or `en-AU.UTF-8` writes times on a
+    /// 12-hour clock: by its region, as CLDR has it.
+    #[must_use]
+    pub fn region_twelve_hour(locale: &str) -> bool {
+        const TWELVE: [&str; 20] = [
+            "US", "AU", "NZ", "CA", "IN", "PH", "EG", "SA", "PK", "BD", "MY", "CO", "MX", "SV",
+            "HN", "NI", "JO", "IQ", "KW", "AE",
+        ];
+        let locale = locale.split(['.', '@']).next().unwrap_or(locale);
+        let mut parts = locale.split(['_', '-']);
+        let language = parts.next().unwrap_or("").to_ascii_lowercase();
+        let region = parts
+            .find(|part| part.len() == 2 && part.chars().all(|c| c.is_ascii_alphabetic()))
+            .map_or_else(String::new, str::to_ascii_uppercase);
+        if region.is_empty() {
+            return language == "en";
+        }
+        TWELVE.contains(&region.as_str())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn regions_pick_their_clock() {
+            assert!(super::region_twelve_hour("en_AU"));
+            assert!(super::region_twelve_hour("en-US.UTF-8"));
+            assert!(!super::region_twelve_hour("en_GB"));
+            assert!(!super::region_twelve_hour("de_DE.UTF-8"));
+        }
     }
 }
 

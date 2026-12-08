@@ -5,11 +5,12 @@
 import { Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ClockText, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
+import { TimeField } from "@opal-fluent/time-field.slint";
 
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
@@ -18,6 +19,8 @@ export { FontTools } from "@opal-fluent/font-picker.slint";
 export { Menus, MenuChoice } from "@opal-fluent/menus.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
+export { TimeFields } from "@opal-fluent/time-field.slint";
+export { ToggleText } from "@opal-fluent/widgets.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -53,6 +56,8 @@ export component GalleryWindow inherits Window {
     property <float> number: 8;
     property <float> slider: 40;
     property <int> choice: 1;
+    property <int> duration: 5400;
+    property <int> start-time: 36000;
     property <string> colour: "#3f7fc8";
     property <int> font: 2;
     property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
@@ -135,6 +140,16 @@ export component GalleryWindow inherits Window {
                             Link { text: root.long ? "Refresh every item from its source again" : "Refresh"; }
                             HelpButton { text: root.long ? root.long-text : "Help sits in a tip, not under the field."; label: "About links"; }
                         }
+                        // A confirmation's footer: the danger button only
+                        // confirms an answer that destroys something.
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            DialogButton { text: "Cancel"; }
+                            DialogButton { text: "Save"; primary: true; }
+                            DangerButton { text: root.long ? "Delete every version for good" : "Delete"; }
+                            DangerButton { text: "Revoke"; enabled: false; }
+                        }
                     }
 
                     Card {
@@ -155,6 +170,30 @@ export component GalleryWindow inherits Window {
                         title: "Fields";
                         Label { text: root.long ? "The number of seconds each picture stays on screen before the next" : "Seconds"; }
                         NumberField { value <=> root.number; minimum: 1; maximum: 999; unit: "sec"; label: "Seconds"; edited(v) => { root.number = v; } }
+                        Label { text: "Duration"; }
+                        TimeField { value: root.duration; unit: "h : min"; label: "Duration"; edited(v) => { root.duration = v; } }
+                        Label { text: "Start time"; }
+                        TimeField { time-of-day: true; seconds: true; twelve-hour: true; clearable: true; value: max(0, root.start-time); empty: root.start-time < 0; label: "Start time"; edited(v) => { root.start-time = v; } cleared => { root.start-time = -1; } }
+                        Label { text: "Empty, disabled and with an error"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            TimeField { empty: true; label: "Empty"; }
+                            TimeField { value: 5400; enabled: false; label: "Disabled"; }
+                            TimeField { value: 0; label: "Length"; error: root.long ? "Enter a time longer than zero, so the countdown has something to count down from." : "Enter a time longer than zero."; }
+                        }
+                        Label { text: "Toggles"; }
+                        ToggleSwitch { checked: true; accessible-label: "Shadow"; }
+                        Rectangle {
+                            background: FluentTheme.control;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            VerticalLayout {
+                                ToggleRow { icon: FluentIcons.search; title: root.long ? "Search the text of every file in every folder, including the ones shared with you" : "Search inside files"; detail: "Finds words in documents as well as names."; checked: true; }
+                                ToggleRow { divided: true; icon: FluentIcons.info; title: "Show tips"; detail: "Only while learning."; enabled: false; }
+                            }
+                        }
                         Label { text: "Opacity"; }
                         SliderField { value: root.slider; unit: "%"; label: "Opacity"; edited(v) => { root.slider = v; } moved(v) => { root.slider = v; } }
                         Label { text: "How long"; }

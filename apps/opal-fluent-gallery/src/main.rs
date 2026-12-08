@@ -18,7 +18,7 @@ mod generated {
 
 use generated::{
     ColourTools, FontTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText,
-    MenuChoice, Menus, Motion, Palette, ParsedColour, TagTools,
+    MenuChoice, Menus, Motion, Palette, ParsedColour, TagTools, TimeFields, ToggleText,
 };
 
 #[derive(Default)]
@@ -82,6 +82,21 @@ fn texts() -> opal_fluent::Texts {
         colour_swatches: text("Theme colours"),
         colour_cancel: text("Cancel"),
         colour_none: text("None"),
+        time_hours: text("hours"),
+        time_minutes: text("minutes"),
+        time_seconds: text("seconds"),
+        time_period: text("am or pm"),
+        time_hours_empty: text("hh"),
+        time_minutes_empty: text("mm"),
+        time_seconds_empty: text("ss"),
+        time_am: text("am"),
+        time_pm: text("pm"),
+        time_open_picker: text("Choose a time"),
+        time_clear: text("Clear time"),
+        time_accept: text("OK"),
+        time_cancel: text("Cancel"),
+        toggle_on: text("On"),
+        toggle_off: text("Off"),
     }
 }
 

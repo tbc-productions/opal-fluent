@@ -109,6 +109,9 @@ export global Menus {
     // `parent` opens, and the `slot`th submenu's place (-1 for none).
     pure callback run(choices: [MenuChoice], parent: int, slot: int) -> [MenuChoice];
     pure callback head(choices: [MenuChoice], parent: int, slot: int) -> int;
+    // The same submenu as a list of its line alone (empty for none), so a
+    // menu inside it can name it.
+    pure callback submenu(choices: [MenuChoice], parent: int, slot: int) -> [MenuChoice];
     // Lists joined into one, for a menu with parts that come and go.
     pure callback join(parts: [[MenuChoice]]) -> [MenuChoice];
     // An item for each of `texts`, at `level`, each chosen as `id` with
@@ -554,7 +557,8 @@ component BarTitle inherits Rectangle {
 }
 
 // A menu bar drawn as Windows 11 draws WinUI's: put it at the top of the
-// window, under the title bar.
+// window, under the title bar. It draws three levels: each menu, its
+// submenus, and theirs.
 export component ChoiceMenuBar {
     // The menus: each title at level 0, with its items under it.
     in property <[MenuChoice]> choices;
@@ -585,10 +589,19 @@ export component ChoiceMenuBar {
     property <length> sub-y;
     property <int> sub-hl: -1;
     property <bool> sub-kb;
-    // The row a resting pointer will open or close a submenu for.
+    property <length> sub-hl-top;
+    // The submenu's own open submenu (its row in `sub-items`), the same way.
+    property <int> deep: -1;
+    property <[MenuChoice]> deep-items;
+    property <length> deep-y;
+    property <int> deep-hl: -1;
+    property <bool> deep-kb;
+    // The row a resting pointer will open or close a submenu for, in the
+    // menu and in the submenu.
     property <int> pending: -1;
-    // Which part has the keyboard (0 the bar, 1 the menu, 2 the
-    // submenu), and a count that moves it there.
+    property <int> sub-pending: -1;
+    // Which part has the keyboard (0 the bar, 1 the menu, 2 the submenu,
+    // 3 its submenu), and a count that moves it there.
     property <int> focus-level;
     property <int> focus-serial;
     // Room below the bar, when the app gives the window's height.
@@ -650,12 +663,16 @@ export component ChoiceMenuBar {
 
     function close-menu() {
         rest.running = false;
+        sub-rest.running = false;
         root.open = -1;
         root.sub = -1;
+        root.deep = -1;
         root.pending = -1;
+        root.sub-pending = -1;
         root.hl = -1;
         root.items = [];
         root.sub-items = [];
+        root.deep-items = [];
     }
 
     function close-all() {
@@ -686,6 +703,7 @@ export component ChoiceMenuBar {
         rest.running = false;
         root.pending = -1;
         root.hl = index;
+        root.close-deep();
         root.sub-items = Menus.entries(root.choices, root.items[index].at);
         root.sub-y = root.hl-top;
         root.sub = index;
@@ -697,15 +715,56 @@ export component ChoiceMenuBar {
     }
 
     function close-sub() {
+        root.close-deep();
         root.sub = -1;
         root.sub-items = [];
         root.sub-hl = -1;
         root.focus-on(1);
     }
 
+    function open-deep(index: int, by-key: bool) {
+        if !choose.at(root.sub-items, index) || !root.sub-items[index].submenu {
+            return;
+        }
+        sub-rest.running = false;
+        root.sub-pending = -1;
+        root.sub-hl = index;
+        root.deep-items = Menus.entries(root.choices, root.sub-items[index].at);
+        root.deep-y = root.sub-hl-top;
+        root.deep = index;
+        root.deep-hl = by-key ? choose.next(root.deep-items, -1, 1) : -1;
+        root.deep-kb = by-key;
+        if by-key {
+            root.focus-on(3);
+        }
+    }
+
+    function close-deep() {
+        sub-rest.running = false;
+        root.sub-pending = -1;
+        root.deep = -1;
+        root.deep-items = [];
+        root.deep-hl = -1;
+        if root.focus-level == 3 {
+            root.focus-on(2);
+        }
+    }
+
     function run(entry: MenuChoice) {
         root.close-all();
         root.chosen(entry.id);
+    }
+
+    // A row of the submenu chosen: runs it, or opens its submenu.
+    function choose-sub-item(index: int, by-key: bool) {
+        if !choose.at(root.sub-items, index) {
+            return;
+        }
+        if root.sub-items[index].submenu {
+            root.open-deep(index, by-key);
+        } else {
+            root.run(root.sub-items[index]);
+        }
     }
 
     function choose-item(index: int, by-key: bool) {
@@ -728,9 +787,11 @@ export component ChoiceMenuBar {
         }
     }
 
-    // Keys in the bar, the menu (`level` 1) or the submenu (2).
+    // Keys in the bar, the menu (`level` 1), the submenu (2) or its
+    // submenu (3).
     function key(event: KeyEvent, level: int) -> EventResult {
         rest.running = false;
+        sub-rest.running = false;
         // Alt opens and closes the bar when it is let go (`Menus.released`).
         if event.text == Key.Alt {
             return accept;
@@ -764,8 +825,8 @@ export component ChoiceMenuBar {
             // Other keys do nothing while the bar has the keyboard.
             return accept;
         }
-        let list = level == 1 ? root.items : root.sub-items;
-        let now = level == 1 ? root.hl : root.sub-hl;
+        let list = level == 1 ? root.items : level == 2 ? root.sub-items : root.deep-items;
+        let now = level == 1 ? root.hl : level == 2 ? root.sub-hl : root.deep-hl;
         let n = list.length;
         let to = event.text == Key.DownArrow ? choose.next(list, now, 1)
             : event.text == Key.UpArrow ? choose.next(list, now < 0 ? n : now, -1)
@@ -773,34 +834,26 @@ export component ChoiceMenuBar {
             : event.text == Key.End ? choose.next(list, n, -1)
             : -2;
         if to > -2 {
-            if level == 1 {
-                root.hl = to;
-                root.kb = true;
-            } else {
-                root.sub-hl = to;
-                root.sub-kb = true;
-            }
+            root.highlight(level, to);
             return accept;
         }
-        if event.text == Key.Escape || (level == 2 && event.text == Key.LeftArrow) {
+        if event.text == Key.Escape || (level >= 2 && event.text == Key.LeftArrow) {
             if level == 1 {
                 root.back-to-bar();
-            } else {
+            } else if level == 2 {
                 root.close-sub();
+            } else {
+                root.close-deep();
             }
             return accept;
         }
         if event.text == Key.Return || event.text == " " {
-            if level == 1 {
-                root.choose-item(now, true);
-            } else if choose.at(list, now) && !list[now].submenu {
-                root.run(list[now]);
-            }
+            root.choose-at(level, now);
             return accept;
         }
         if event.text == Key.RightArrow {
-            if level == 1 && choose.at(list, now) && list[now].submenu {
-                root.open-sub(now, true);
+            if level < 3 && choose.at(list, now) && list[now].submenu {
+                root.choose-at(level, now);
             } else {
                 root.next-menu(1);
             }
@@ -817,19 +870,37 @@ export component ChoiceMenuBar {
             return reject;
         }
         if Menus.count(list, event.text) == 1 {
-            if level == 1 {
-                root.choose-item(at, true);
-            } else if !list[at].submenu {
-                root.run(list[at]);
-            }
-        } else if level == 1 {
-            root.hl = at;
-            root.kb = true;
+            root.choose-at(level, at);
         } else {
-            root.sub-hl = at;
-            root.sub-kb = true;
+            root.highlight(level, at);
         }
         accept
+    }
+
+    // Highlights a row by the keyboard, in the menu at `level`.
+    function highlight(level: int, index: int) {
+        if level == 1 {
+            root.hl = index;
+            root.kb = true;
+        } else if level == 2 {
+            root.sub-hl = index;
+            root.sub-kb = true;
+        } else {
+            root.deep-hl = index;
+            root.deep-kb = true;
+        }
+    }
+
+    // Chooses a row by the keyboard, in the menu at `level`: runs it, or
+    // opens its submenu (there are none below the third level).
+    function choose-at(level: int, index: int) {
+        if level == 1 {
+            root.choose-item(index, true);
+        } else if level == 2 {
+            root.choose-sub-item(index, true);
+        } else if choose.at(root.deep-items, index) && !root.deep-items[index].submenu {
+            root.run(root.deep-items[index]);
+        }
     }
 
     choose := Choosable { }
@@ -844,8 +915,25 @@ export component ChoiceMenuBar {
                 if root.items[root.pending].submenu {
                     root.open-sub(root.pending, false);
                 } else {
+                    root.close-deep();
                     root.sub = -1;
                     root.sub-items = [];
+                }
+            }
+        }
+    }
+
+    // The same, for a submenu's own submenus.
+    sub-rest := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.sub-pending >= 0 && root.sub-pending != root.deep && root.sub-pending < root.sub-items.length {
+                if root.sub-items[root.sub-pending].submenu {
+                    root.open-deep(root.sub-pending, false);
+                } else {
+                    root.close-deep();
                 }
             }
         }
@@ -1039,9 +1127,13 @@ export component ChoiceMenuBar {
             label: root.sub >= 0 && root.sub < root.items.length ? root.items[root.sub].text : "";
             highlight <=> root.sub-hl;
             keyboard <=> root.sub-kb;
+            expanded: root.deep;
             tallest: root.room - 8px;
             focus-serial: root.focus-serial;
             wants-focus: root.focus-level == 2;
+            changed highlight-top => {
+                root.sub-hl-top = self.highlight-top;
+            }
             changed highlight => {
                 self.show-highlight();
             }
@@ -1050,19 +1142,66 @@ export component ChoiceMenuBar {
                 root.hl = root.sub;
                 root.pending = root.sub;
                 rest.running = false;
+                root.sub-pending = index;
+                sub-rest.running = false;
+                sub-rest.running = index != root.deep;
             }
             unhovered(index) => {
-                if root.sub-hl == index && !root.sub-kb {
+                if root.sub-hl == index && !root.sub-kb && root.deep < 0 {
                     root.sub-hl = -1;
+                    sub-rest.running = false;
+                }
+            }
+            pressed-row(index) => {
+                if root.sub-items[index].submenu {
+                    root.open-deep(index, false);
                 }
             }
             chosen(index) => {
-                if choose.at(root.sub-items, index) && !root.sub-items[index].submenu {
-                    root.run(root.sub-items[index]);
-                }
+                root.choose-sub-item(index, false);
             }
             key(event) => {
                 root.key(event, 2)
+            }
+        }
+
+        // The submenu's own open submenu, beside its row in the same way.
+        deep-menu := MenuCard {
+            property <length> beside: submenu.x + submenu.width - 4px;
+            x: self.beside + self.card-width <= root.width ? self.beside : max(0px, submenu.x + 4px - self.card-width);
+            y: max(4px, min(submenu.y + root.deep-y - MenuLook.inset, root.room - self.card-height));
+            shown: root.deep >= 0;
+            entries: root.deep-items;
+            label: root.deep >= 0 && root.deep < root.sub-items.length ? root.sub-items[root.deep].text : "";
+            highlight <=> root.deep-hl;
+            keyboard <=> root.deep-kb;
+            tallest: root.room - 8px;
+            focus-serial: root.focus-serial;
+            wants-focus: root.focus-level == 3;
+            changed highlight => {
+                self.show-highlight();
+            }
+            hovered(index) => {
+                root.deep-hl = index;
+                root.hl = root.sub;
+                root.pending = root.sub;
+                rest.running = false;
+                root.sub-hl = root.deep;
+                root.sub-pending = root.deep;
+                sub-rest.running = false;
+            }
+            unhovered(index) => {
+                if root.deep-hl == index && !root.deep-kb {
+                    root.deep-hl = -1;
+                }
+            }
+            chosen(index) => {
+                if choose.at(root.deep-items, index) && !root.deep-items[index].submenu {
+                    root.run(root.deep-items[index]);
+                }
+            }
+            key(event) => {
+                root.key(event, 3)
             }
         }
     }
