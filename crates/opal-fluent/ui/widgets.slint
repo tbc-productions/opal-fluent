@@ -741,8 +741,9 @@ export component EmptyState inherits Rectangle {
 
             if !root.icon-only && root.title != "": Text {
                 text: root.title;
-                color: FluentTheme.text;
-                font-size: TypeScale.subtitle;
+                // Quiet: it says what's missing without drawing the eye.
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body;
                 font-weight: 600;
                 horizontal-alignment: center;
                 wrap: word-wrap;
