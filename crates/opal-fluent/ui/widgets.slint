@@ -235,6 +235,11 @@ export component IconButton inherits Rectangle {
     // The icon's colour when it isn't the default, such as red for on air.
     in property <brush> tint: transparent;
     in property <length> icon-size: 18px;
+    // The tooltip beside the button rather than under the pointer, for a
+    // toolbar with something drawn over the window just below it (such as
+    // a web page), which would hide the lower part of a tooltip. It needs
+    // `HelpTips.window-width` to keep to the window.
+    in property <bool> tip-beside;
     // The keyboard is on this button.
     out property <bool> has-focus: focus.has-focus;
     // The pointer is on this button.
@@ -321,8 +326,47 @@ export component IconButton inherits Rectangle {
         shown: focus.has-focus;
     }
 
-    Tooltip {
+    if !root.tip-beside: Tooltip {
         text: @markdown("\{root.text}");
+    }
+
+    // Shows the tip beside the button after the pointer rests on it, as
+    // long as a tooltip takes.
+    property <bool> resting: root.tip-beside && touch.has-hover && !touch.pressed && root.text != "";
+    changed resting => {
+        if !self.resting {
+            beside.close();
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.resting && !beside.is-open;
+        triggered => {
+            beside.show();
+        }
+    }
+
+    beside := PopupWindow {
+        // On the right, or on the left where the window has no room.
+        x: root.absolute-position.x + root.width + 4px + self.width <= HelpTips.window-width ? root.width + 4px : -4px - self.width;
+        y: (root.height - self.height) / 2;
+        width: tip-text.preferred-width + 18px;
+        height: tip-text.preferred-height + 12px;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: FluentTheme.divider;
+
+            tip-text := Text {
+                text: root.text;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+        }
     }
 }
 

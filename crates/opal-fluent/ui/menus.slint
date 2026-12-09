@@ -258,7 +258,9 @@ component MenuCard inherits Rectangle {
 
     // The size the card takes, and the top of the highlighted row in it.
     out property <length> card-width: clamp(probe.preferred-width, 120px, 456px);
-    out property <length> card-height: min(root.tallest, rows.preferred-height + 2 * MenuLook.inset);
+    out property <length> card-height: min(root.tallest, root.full-height);
+    // How tall the card would be with no limit.
+    out property <length> full-height: rows.preferred-height + 2 * MenuLook.inset;
     out property <length> highlight-y;
     // The highlighted row's top, from the card's top, as scrolled.
     out property <length> highlight-top: root.highlight-y + MenuLook.inset + scroller.content-y;
@@ -1609,17 +1611,22 @@ export component ChoiceMenu inherits ContextMenuArea {
         }
 
         // Below and to the right of where it opens, as Windows opens it;
-        // above or to the left when the window has no room.
+        // above or to the left when the window has no room. A menu too
+        // tall for either side still starts where it opens, on the side
+        // with more room, and scrolls.
         card := MenuCard {
+            property <length> below: max(0px, root.room-y - root.at.y);
+            property <length> above: max(0px, root.at.y);
+            property <bool> upward: self.full-height > self.below && (self.full-height <= self.above || self.above > self.below);
             x: root.at.x + self.card-width <= root.room-x ? root.at.x : max(0px, root.at.x - self.card-width);
-            y: root.at.y + self.card-height <= root.room-y ? root.at.y : max(0px, root.at.y - self.card-height);
+            y: self.upward ? root.at.y - self.card-height : root.at.y;
             shown: root.showing;
             entries: root.items;
             label: root.label;
             highlight <=> root.hl;
             keyboard <=> root.kb;
             expanded: root.sub;
-            tallest: root.room-y;
+            tallest: self.upward ? self.above : self.below;
             focus-serial: root.focus-serial;
             wants-focus: root.focus-level == 1;
             changed highlight-top => {
