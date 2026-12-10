@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_STRIP: 'false'
+  CARGO_PROFILE_TEST_STRIP: 'false'
+
+jobs:
+  macos:
+    runs-on: macos
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install
+          dirname "$(rustup which cargo)" >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_DIR=$HOME/.cache/opal-fluent-ci/target" >> "$GITHUB_ENV"
+      - name: Formatting, lints and tests
+        shell: bash
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
