@@ -11,6 +11,8 @@ import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
+import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
+import { SplitView } from "@opal-fluent/widgets.slint";
 
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
@@ -47,6 +49,13 @@ component Label inherits Text {
 
 export component GalleryWindow inherits Window {
     in-out property <bool> long;
+    // The layers in the panes sample; Rust moves them.
+    in-out property <[ReorderItem]> layers;
+    callback layer-moved(from: int, to: int);
+    callback layer-toggled(index: int);
+    property <int> layer: 0;
+    property <length> pane-width;
+    property <length> layers-height;
 
     // Opens the gallery picker's flyout (for screenshots).
     public function expand-picker() {
@@ -299,6 +308,78 @@ export component GalleryWindow inherits Window {
                             selectable: true;
                             label: "Documents";
                             empty-text: "No documents";
+                        }
+                    }
+
+                    Card {
+                        title: "Panes";
+                        Rectangle {
+                            height: 380px;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.divider;
+                            clip: true;
+                            split := SplitView {
+                                size <=> root.pane-width;
+                                default-size: 240px;
+                                min-size: 180px;
+                                other-min: 120px;
+                                gap: 8px;
+                                label: "Pane width";
+                                Rectangle {
+                                    x: 0;
+                                    width: split.start-width;
+                                    background: FluentTheme.gap;
+                                    Text { text: "Main view"; color: FluentTheme.text-muted; font-size: TypeScale.body; }
+                                }
+                                Rectangle {
+                                    x: split.end-x;
+                                    width: split.end-width;
+                                    background: FluentTheme.panel;
+                                    stack := StackedSplitView {
+                                        size <=> root.layers-height;
+                                        default-size: 266px;
+                                        min-size: 90px;
+                                        other-min: 70px;
+                                        label: "Layers height";
+                                        VerticalLayout {
+                                            y: 0;
+                                            height: stack.start-height;
+                                            PaneHeader { title: "Properties"; detail: root.long ? "A layer with a name far too long for the header" : root.layers[root.layer].title; }
+                                            Label { text: "Position and size"; vertical-stretch: 1; vertical-alignment: center; horizontal-alignment: center; }
+                                        }
+                                        VerticalLayout {
+                                            y: stack.end-y;
+                                            height: stack.end-height;
+                                            PaneHeader {
+                                                title: "Layers";
+                                                IconButton { icon: FluentIcons.add; text: "Add layer"; }
+                                            }
+                                            ReorderList {
+                                                vertical-stretch: 1;
+                                                items: root.layers;
+                                                current <=> root.layer;
+                                                label: "Layers";
+                                                hide-text: "Hide";
+                                                show-text: "Show";
+                                                locked-text: "Locked";
+                                                drag-text: "Drag to reorder";
+                                                moved(from, to) => { root.layer-moved(from, to); }
+                                                visibility-toggled(index) => { root.layer-toggled(index); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        FlexboxLayout {
+                            spacing: 8px;
+                            StatusPill { kind: StatusKind.neutral; text: "Ready"; }
+                            StatusPill { kind: StatusKind.waiting; text: "Waiting"; }
+                            StatusPill { kind: StatusKind.success; text: "Done"; }
+                            StatusPill { kind: StatusKind.caution; text: root.long ? "Signed out of the account" : "Signed out"; }
+                            StatusPill { kind: StatusKind.critical; text: "No disc"; }
+                            StatusPill { kind: StatusKind.informational; text: "Scheduled"; }
                         }
                     }
 

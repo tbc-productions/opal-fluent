@@ -18,7 +18,8 @@ mod generated {
 
 use generated::{
     ColourTools, FontTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText,
-    MenuChoice, Menus, Motion, Palette, ParsedColour, TagTools, TimeFields, ToggleText,
+    MenuChoice, Menus, Motion, Palette, ParsedColour, ReorderItem, TagTools, TimeFields,
+    ToggleText,
 };
 
 #[derive(Default)]
@@ -100,6 +101,45 @@ fn texts() -> opal_fluent::Texts {
     }
 }
 
+/// Sample layers for the panes card, which the list's drags and eye
+/// buttons change.
+fn show_layers(ui: &GalleryWindow) {
+    use slint::Model as _;
+    let layer = |title: &str, detail: &str, locked: bool| ReorderItem {
+        title: title.into(),
+        detail: detail.into(),
+        locked,
+        ..ReorderItem::default()
+    };
+    let layers = std::rc::Rc::new(slint::VecModel::from(vec![
+        layer("Title", "", false),
+        layer("Subtitle", "", false),
+        layer("Logo", "", false),
+        layer("Photo", "From the library", false),
+        layer("Background", "", true),
+    ]));
+    ui.set_layers(slint::ModelRc::from(layers.clone()));
+    let moving = layers.clone();
+    ui.on_layer_moved(move |from, to| {
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+            return;
+        };
+        if from < moving.row_count() && to < moving.row_count() {
+            let item = moving.remove(from);
+            moving.insert(to, item);
+        }
+    });
+    ui.on_layer_toggled(move |index| {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        if let Some(mut item) = layers.row_data(index) {
+            item.hidden = !item.hidden;
+            layers.set_row_data(index, item);
+        }
+    });
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse()?;
     let ui = GalleryWindow::new()?;
@@ -108,6 +148,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui.global::<Palette<'_>>().set_color_scheme(scheme);
     }
     ui.set_long(args.long);
+    show_layers(&ui);
     if let Some((width, height)) = args.size {
         ui.window().set_size(slint::LogicalSize::new(width, height));
     }
