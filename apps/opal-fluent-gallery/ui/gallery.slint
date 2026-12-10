@@ -5,7 +5,7 @@
 import { Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -55,6 +55,8 @@ export component GalleryWindow inherits Window {
     property <string> tags: "Travel, Recipes, Archive";
     property <float> number: 8;
     property <float> slider: 40;
+    property <bool> panel-on: true;
+    property <float> blur: 6;
     property <int> choice: 1;
     property <int> duration: 5400;
     property <int> start-time: 36000;
@@ -200,6 +202,35 @@ export component GalleryWindow inherits Window {
                             VerticalLayout {
                                 ToggleRow { icon: FluentIcons.search; title: root.long ? "Search the text of every file in every folder, including the ones shared with you" : "Search inside files"; detail: "Finds words in documents as well as names."; checked: true; }
                                 ToggleRow { divided: true; icon: FluentIcons.info; title: "Show tips"; detail: "Only while learning."; enabled: false; }
+                            }
+                        }
+                        Label { text: "Toggle panel"; }
+                        Rectangle {
+                            width: 340px;
+                            background: FluentTheme.flyout;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.card-stroke;
+                            TogglePanel {
+                                icon: FluentIcons.clock;
+                                title: root.long ? "Count down to the start of every meeting on the calendar" : "Countdown";
+                                checked: root.panel-on;
+                                changed: root.blur != 6;
+                                reset-label: "Reset";
+                                toggled(on) => { root.panel-on = on; }
+                                reset => { root.blur = 6; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { width: 72px; text: "Length"; color: FluentTheme.text-muted; vertical-alignment: center; }
+                                    ChangeDot { y: (parent.height - self.height) / 2; kind: root.blur != 6 ? ChangeKind.here : ChangeKind.none; tip: "Use the default"; reset => { root.blur = 6; } }
+                                    SliderField { enabled: root.panel-on; value: root.blur; maximum: 20; unit: "min"; label: "Length"; edited(v) => { root.blur = v; } moved(v) => { root.blur = v; } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { width: 72px; text: "Alert"; color: FluentTheme.text-muted; vertical-alignment: center; }
+                                    ChangeDot { y: (parent.height - self.height) / 2; kind: ChangeKind.wider; tip: "Set for every meeting"; }
+                                    NumberField { enabled: root.panel-on; value: 1; unit: "min"; label: "Alert"; }
+                                }
                             }
                         }
                         Label { text: "Opacity"; }

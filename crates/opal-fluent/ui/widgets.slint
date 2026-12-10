@@ -2534,6 +2534,127 @@ export component ToggleRow inherits Rectangle {
     }
 }
 
+// What a ChangeDot marks: nothing, a change made here (which the dot can
+// put back), or one made at a wider level (which it only points out).
+export enum ChangeKind { none, here, wider }
+
+// A small accent dot after a setting's label, marking a value changed
+// from what it would otherwise be. A change made here is a filled dot
+// that puts the value back when clicked; one made at a wider level is a
+// ring that only says so. Its tip says which, in the app's words.
+export component ChangeDot inherits Rectangle {
+    in property <ChangeKind> kind;
+    in property <string> tip;
+    callback reset();
+    width: 16px;
+    height: 16px;
+
+    if root.kind == ChangeKind.here: Rectangle {
+        accessible-role: button;
+        accessible-label: root.tip;
+        accessible-action-default => {
+            root.reset();
+        }
+        Rectangle {
+            width: touch.has-hover ? 8px : 6px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: FluentTheme.accent;
+            animate width { duration: Motion.reduce ? 0ms : Motion.hover; easing: ease; }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.reset();
+            }
+        }
+
+        Tooltip {
+            text: @markdown("\{root.tip}");
+        }
+    }
+
+    if root.kind == ChangeKind.wider: Rectangle {
+        accessible-role: text;
+        accessible-label: root.tip;
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            border-width: 1.5px;
+            border-color: FluentTheme.accent;
+        }
+
+        TouchArea { }
+
+        Tooltip {
+            text: @markdown("\{root.tip}");
+        }
+    }
+}
+
+// The settings of one feature that is on or off as a whole, such as a
+// flyout under a split button: a ToggleRow heading with the feature's
+// switch, its settings (the children), and a button that puts every
+// setting back. Off, the settings stay in view for the owner to disable,
+// so what turning it on brings stays visible.
+export component TogglePanel inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    // A setting differs from its default, so the button can put it back.
+    in property <bool> changed;
+    // The button's words, such as "Reset"; with none, no button.
+    in property <string> reset-label;
+    callback toggled(on: bool);
+    callback reset();
+
+    ToggleRow {
+        icon: root.icon;
+        title: root.title;
+        checked: root.checked;
+        enabled: root.enabled;
+        toggled(on) => {
+            root.toggled(on);
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 12px;
+        @children
+    }
+
+    if root.reset-label != "": Rectangle {
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+
+    if root.reset-label != "": HorizontalLayout {
+        padding: 6px;
+        alignment: start;
+        IconButton {
+            icon: FluentIcons.reset;
+            icon-size: 16px;
+            label: root.reset-label;
+            enabled: root.enabled && root.changed;
+            clicked => {
+                root.reset();
+            }
+        }
+    }
+}
+
 // A Fluent radio button: one choice of several, with muted words after it
 // (such as "8 sec") and room for a field of its own after those (its
 // children), as in "○ [ 8 ] sec". Space or Return chooses it; the group
