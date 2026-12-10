@@ -438,8 +438,10 @@ export component RibbonButton inherits Rectangle {
     }
 }
 
-// A large button in two parts: the top does the command (it shows whether
-// it is on), the bottom opens its flyout.
+// A button in two parts: the first does the command (it shows whether it
+// is on), the second opens its flyout. Large, the parts are stacked, with
+// the label under the icon; with `size: RibbonSize.icon` it is a small
+// icon with an arrow beside it, and the label is its tooltip.
 export component RibbonSplitButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
@@ -448,23 +450,29 @@ export component RibbonSplitButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> checked;
     in property <bool> changed;
+    // Large (stacked) or icon (small, side by side).
+    in property <RibbonSize> size: RibbonSize.large;
+    // Its flyout is open.
+    in property <bool> open;
     callback clicked();
     callback more();
 
-    width: max(56px, name.preferred-width + 24px);
-    height: 70px;
+    property <bool> small: root.size != RibbonSize.large;
+
+    width: root.small ? 46px : max(56px, name.preferred-width + 24px);
+    height: root.small ? 28px : 70px;
     accessible-role: groupbox;
     accessible-label: root.label;
 
     top := RibbonButton {
         x: 0;
         y: 0;
-        width: parent.width;
+        width: root.small ? 28px : parent.width;
         size: RibbonSize.icon;
-        height: 40px;
+        height: root.small ? 28px : 40px;
         icon: root.icon;
-        icon-size: 24px;
-        tip: root.tip;
+        icon-size: root.small ? 18px : 24px;
+        tip: root.tip != "" ? root.tip : root.small ? root.label : "";
         enabled: root.enabled;
         checked: root.checked;
         changed: root.changed;
@@ -474,12 +482,12 @@ export component RibbonSplitButton inherits Rectangle {
     }
 
     bottom := Rectangle {
-        x: 0;
-        y: 40px;
-        width: parent.width;
-        height: 30px;
+        x: root.small ? 28px : 0;
+        y: root.small ? 0 : 40px;
+        width: root.small ? parent.width - 28px : parent.width;
+        height: root.small ? 28px : 30px;
         border-radius: FluentTheme.control-radius;
-        background: touch.pressed && root.enabled ? FluentTheme.pressed : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+        background: touch.pressed && root.enabled ? FluentTheme.pressed : root.open ? FluentTheme.selected : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
         accessible-role: button;
         accessible-label: root.more-tip;
         accessible-enabled: root.enabled;
@@ -491,9 +499,9 @@ export component RibbonSplitButton inherits Rectangle {
 
         HorizontalLayout {
             alignment: center;
-            spacing: 2px;
+            spacing: root.small ? 0 : 2px;
             name := Text {
-                text: root.label;
+                text: root.small ? "" : root.label;
                 color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
                 font-size: 12px;
                 vertical-alignment: center;
