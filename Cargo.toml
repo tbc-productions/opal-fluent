@@ -8,7 +8,7 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
-repository = "https://git.tbcproductions.net/tbcproductions/opal-fluent"
+repository = "https://github.com/tbc-productions/opal-fluent"
 
 # Pinned exactly. An app that uses this library must use the same Slint
 # release, or the Slint files won't compile against it.
