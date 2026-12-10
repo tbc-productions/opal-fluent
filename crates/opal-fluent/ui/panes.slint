@@ -1,0 +1,525 @@
+// Panes beside or under a main view, such as an inspector: a split with
+// the panes stacked, a pane's header, a list whose rows can be dragged into
+// a new order (layers), and the pill that shows a task's status.
+//
+// Side by side splits are `SplitView` in widgets.slint.
+
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FocusRing, IconButton } from "widgets.slint";
+
+// Two panes, one above the other, with a divider between them that can be
+// dragged, moved with the arrow keys once it has focus, or double-clicked
+// to go back to where it started. `SplitView` turned on its side.
+//
+// One pane keeps its height as the space changes (the bottom one, unless
+// `sized-start`); the other takes the rest. Neither goes below its minimum.
+//
+// The panes are the children: place each with `y` and `height` from
+// `start-height`, `end-y` and `end-height`, and give it the split's width.
+export component StackedSplitView inherits Rectangle {
+    // The top pane holds the height; otherwise the bottom pane does.
+    in property <bool> sized-start;
+    // The sized pane: its height when none is set, and its limits.
+    in property <length> default-size: 240px;
+    in property <length> min-size: 96px;
+    in property <length> max-size: 100000px;
+    // The other pane's minimum height.
+    in property <length> other-min: 96px;
+    // The sized pane's height, 0 for `default-size`. Bind it to where it
+    // is remembered; dragging and the keys change it.
+    in-out property <length> size;
+    // The space between the panes; the divider sits in its middle.
+    in property <length> gap: 8px;
+    // Draw a hairline in the gap; without it, only hover, dragging and
+    // focus show the divider.
+    in property <bool> line: true;
+    // Only the top pane, filling the split, and no divider: for a space
+    // too short for both.
+    in property <bool> single;
+    in property <bool> enabled: true;
+    // What the divider resizes, for screen readers ("Layers height").
+    in property <string> label;
+    // The divider was dragged, moved with the keys or reset (0), and the
+    // height should be remembered.
+    callback resized(size: length);
+
+    // How far an arrow key moves the divider; Shift moves it four times
+    // as far.
+    property <length> step: 16px;
+    property <length> grab-height: 8px;
+
+    // The most the sized pane can have while the other keeps its minimum.
+    property <length> room: max(root.min-size, min(root.max-size, root.height - root.gap - root.other-min));
+    // The sized pane's height as shown.
+    out property <length> shown-size: root.single ? 0 : clamp(root.size > 0 ? root.size : root.default-size, root.min-size, root.room);
+    out property <length> start-height: root.single ? root.height : root.sized-start ? root.shown-size : max(0, root.height - root.gap - root.shown-size);
+    out property <length> end-y: root.single ? root.height : root.start-height + root.gap;
+    out property <length> end-height: root.single ? 0 : max(0, root.height - root.end-y);
+
+    min-height: root.single ? 0 : root.min-size + root.gap + root.other-min;
+
+    // The sized pane's height for the gap starting at `at`.
+    function size-at(at: length) -> length {
+        return clamp(root.sized-start ? at : root.height - root.gap - at, root.min-size, root.room);
+    }
+
+    function keep(size: length) {
+        root.size = size;
+        root.resized(size);
+    }
+
+    property <length> grab;
+    property <bool> moved;
+    property <bool> pointer-focus;
+    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover || (keys.has-focus && !root.pointer-focus));
+
+    @children
+
+    handle := Rectangle {
+        visible: !root.single;
+        y: root.start-height + (root.gap - root.grab-height) / 2;
+        height: root.grab-height;
+        width: root.width;
+
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        // How much of the split the top pane has.
+        accessible-value: round(root.start-height / max(1px, root.height - root.gap) * 100) + "%";
+        accessible-value-minimum: 0;
+        accessible-value-maximum: 100;
+        accessible-value-step: root.step / max(1px, root.height - root.gap) * 100;
+        accessible-action-increment => {
+            root.keep(root.size-at(root.start-height + root.step));
+        }
+        accessible-action-decrement => {
+            root.keep(root.size-at(root.start-height - root.step));
+        }
+
+        if root.line: Rectangle {
+            y: (parent.height - 1px) / 2;
+            height: 1px;
+            background: FluentTheme.divider;
+        }
+
+        Rectangle {
+            y: (parent.height - 2px) / 2;
+            height: 2px;
+            border-radius: 1px;
+            background: root.lit ? FluentTheme.accent : FluentTheme.accent.transparentize(1);
+            animate background {
+                duration: touch.pressed || keys.has-focus ? 0ms : 100ms;
+                delay: touch.has-hover && !touch.pressed && !keys.has-focus ? 200ms : 0ms;
+                easing: ease;
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled && !root.single;
+            mouse-cursor: MouseCursor.row-resize;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    root.grab = handle.y + self.mouse-y - root.start-height;
+                    root.moved = false;
+                    if !keys.has-focus {
+                        keys.focus();
+                    }
+                    root.pointer-focus = true;
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) && root.moved {
+                    root.moved = false;
+                    root.resized(root.size);
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.size = root.size-at(handle.y + self.mouse-y - root.grab);
+                    root.moved = true;
+                }
+            }
+            double-clicked => {
+                root.keep(0);
+            }
+        }
+
+        keys := FocusScope {
+            focus-on-click: false;
+            enabled: root.enabled && !root.single;
+            focus-changed-event(reason) => {
+                root.pointer-focus = false;
+            }
+            key-pressed(event) => {
+                if event.modifiers.control || event.modifiers.meta || event.modifiers.alt {
+                    return reject;
+                }
+                root.pointer-focus = false;
+                let step = event.modifiers.shift ? 4 * root.step : root.step;
+                if event.text == Key.UpArrow {
+                    root.keep(root.size-at(root.start-height - step));
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.keep(root.size-at(root.start-height + step));
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    root.keep(root.size-at(0));
+                    return accept;
+                }
+                if event.text == Key.End {
+                    root.keep(root.size-at(root.height));
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        FocusRing {
+            shown: keys.has-focus && !root.pointer-focus;
+            radius: root.grab-height / 2;
+            outset: 1px;
+        }
+    }
+}
+
+// The bar at the top of a pane: its title, a detail beside it (what the
+// pane shows, such as the chosen layer) and the pane's own buttons, which
+// are the children (`IconButton`s), at the end.
+export component PaneHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    // A hairline under the bar.
+    in property <bool> line: true;
+
+    height: 36px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 2px;
+        spacing: 8px;
+
+        Text {
+            text: root.title;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            color: FluentTheme.text;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.detail;
+            font-size: TypeScale.body-compact;
+            color: FluentTheme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: 2px;
+            alignment: end;
+            padding-top: 2px;
+            padding-bottom: 2px;
+            @children
+        }
+    }
+
+    if root.line: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: FluentTheme.divider;
+    }
+}
+
+// One row of a `ReorderList`.
+export struct ReorderItem {
+    title: string,
+    // A second line, such as where the item came from.
+    detail: string,
+    // A small picture of the item, 40 by 22.
+    preview: image,
+    // Can't be dragged, hidden or dropped below (a background layer).
+    locked: bool,
+    hidden: bool,
+}
+
+// A list whose rows are dragged by their grip into a new order, as the
+// layers of a picture are. Each row has the grip, a preview, its title and
+// a button that hides or shows it; a locked row has a padlock instead, and
+// stays where it is. Up and Down choose a row; Alt+Up and Alt+Down move it.
+//
+// The list doesn't change `items` itself: `moved` says which row went
+// where, and the app moves it in its model.
+export component ReorderList inherits Rectangle {
+    in property <[ReorderItem]> items;
+    // The chosen row, -1 for none.
+    in-out property <int> current: -1;
+    in property <bool> previews: true;
+    // The list's name, and the words its buttons and padlock are read out
+    // with (Rust sets them from the app's translations).
+    // A locked row goes last.
+    in property <string> label;
+    in property <string> hide-text;
+    in property <string> show-text;
+    in property <string> locked-text;
+    in property <string> drag-text;
+    callback chosen(index: int);
+    callback moved(from: int, to: int);
+    callback visibility-toggled(index: int);
+
+    property <length> row-height: 44px;
+    // The last row a row can be dropped at: above a locked last row (the
+    // background), which stays at the bottom.
+    property <int> last-free: root.items.length > 0 && root.items[root.items.length - 1].locked ? root.items.length - 2 : root.items.length - 1;
+
+    // The row being dragged, how far it has gone and where it would land.
+    property <int> dragging: -1;
+    property <length> drag-offset;
+    property <int> target: root.dragging < 0 ? -1 : clamp(round((root.dragging * root.row-height + root.drag-offset) / root.row-height), 0, max(0, root.last-free));
+
+    function move-current(by: int) {
+        let to = root.current + by;
+        if root.current < 0 || to < 0 || to > root.last-free || root.items[root.current].locked {
+            return;
+        }
+        root.moved(root.current, to);
+        root.current = to;
+        root.chosen(to);
+    }
+
+    accessible-role: list;
+    accessible-label: root.label;
+    background: transparent;
+    clip: true;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                if event.modifiers.alt {
+                    root.move-current(-1);
+                } else if root.current > 0 {
+                    root.current -= 1;
+                    root.chosen(root.current);
+                }
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                if event.modifiers.alt {
+                    root.move-current(1);
+                } else if root.current < root.items.length - 1 {
+                    root.current += 1;
+                    root.chosen(root.current);
+                }
+                return accept;
+            }
+            reject
+        }
+
+        Flickable {
+            content-height: root.items.length * root.row-height;
+
+            for item[index] in root.items: row := Rectangle {
+                property <bool> lifted: root.dragging == index;
+                // The others step aside for the dragged row.
+                property <length> shift: root.dragging < 0 || row.lifted ? 0 : index > root.dragging && index <= root.target ? -root.row-height : index < root.dragging && index >= root.target ? root.row-height : 0;
+
+                x: 0;
+                y: index * root.row-height + (row.lifted ? root.drag-offset : row.shift);
+                z: row.lifted ? 1 : 0;
+                width: parent.width;
+                height: root.row-height;
+                background: row.lifted ? FluentTheme.flyout : index == root.current ? FluentTheme.selected : pick.has-hover ? FluentTheme.tab-hover : transparent;
+                drop-shadow-blur: row.lifted ? 12px : 0;
+                drop-shadow-color: FluentTheme.card-shadow-near;
+                animate y {
+                    duration: row.lifted || !Motion.move ? 0ms : Motion.fast;
+                    easing: cubic-bezier(0, 0, 0, 1);
+                }
+
+                accessible-role: list-item;
+                accessible-label: item.title;
+                accessible-description: item.locked ? root.locked-text : item.hidden ? root.hide-text : "";
+                accessible-item-selected: index == root.current;
+                accessible-item-index: index;
+
+                pick := TouchArea {
+                    clicked => {
+                        root.current = index;
+                        root.chosen(index);
+                        keys.focus();
+                    }
+                }
+
+                // Between rows.
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: FluentTheme.divider;
+                }
+
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 8px;
+
+                    // The grip: six dots, left empty on a locked row.
+                    grip := Rectangle {
+                        width: 16px;
+                        accessible-role: AccessibleRole.button;
+                        accessible-label: item.locked ? "" : root.drag-text;
+                        if !item.locked: Rectangle {
+                            width: 8px;
+                            height: 14px;
+                            for dot[d] in 6: Rectangle {
+                                x: mod(d, 2) * 5px;
+                                y: floor(d / 2) * 5.5px;
+                                width: 3px;
+                                height: 3px;
+                                border-radius: 1.5px;
+                                background: drag.has-hover || row.lifted ? FluentTheme.text : FluentTheme.text-muted;
+                            }
+                        }
+                        drag := TouchArea {
+                            enabled: !item.locked;
+                            mouse-cursor: row.lifted ? MouseCursor.grabbing : MouseCursor.grab;
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                    root.dragging = index;
+                                    root.drag-offset = 0;
+                                    root.current = index;
+                                    root.chosen(index);
+                                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                    let from = root.dragging;
+                                    let to = root.target;
+                                    root.dragging = -1;
+                                    root.drag-offset = 0;
+                                    if event.kind == PointerEventKind.up && from >= 0 && to != from {
+                                        root.moved(from, to);
+                                        root.current = to;
+                                        root.chosen(to);
+                                    }
+                                }
+                            }
+                            // The row moves with the pointer, so add what it
+                            // has moved since the row was last placed.
+                            moved => {
+                                if self.pressed && row.lifted {
+                                    root.drag-offset += self.mouse-y - self.pressed-y;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.previews: Rectangle {
+                        y: (parent.height - 22px) / 2;
+                        width: 40px;
+                        height: 22px;
+                        border-radius: 2px;
+                        border-width: 1px;
+                        border-color: FluentTheme.divider;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: item.preview;
+                            image-fit: cover;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: item.title;
+                            font-size: TypeScale.body;
+                            color: item.hidden ? FluentTheme.text-faint : FluentTheme.text;
+                            overflow: elide;
+                        }
+                        if item.detail != "": Text {
+                            text: item.detail;
+                            font-size: TypeScale.caption;
+                            color: FluentTheme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+
+                    if item.locked: Rectangle {
+                        width: 32px;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: root.locked-text;
+                        Image {
+                            width: 16px;
+                            height: 16px;
+                            source: FluentIcons.lock;
+                            colorize: FluentTheme.text-muted;
+                        }
+                    }
+                    if !item.locked: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: FluentIcons.eye;
+                            icon-size: 16px;
+                            text: item.hidden ? root.show-text : root.hide-text;
+                            tint: item.hidden ? FluentTheme.text-faint : transparent;
+                            clicked => {
+                                root.visibility-toggled(index);
+                            }
+                        }
+                    }
+                }
+
+                if index == root.current: FocusRing {
+                    shown: keys.has-focus && root.dragging < 0;
+                    outset: -2px;
+                }
+            }
+        }
+    }
+}
+
+// What a task's status is: waiting, running and so on. Each has its colour
+// and icon.
+export enum StatusKind { neutral, waiting, informational, success, caution, critical }
+
+// A short status in a rounded pill, such as “Done” or “No disc”: an icon
+// and a word or two, in the status's colour. For something running, use a
+// `ProgressBar` with its percentage instead.
+export component StatusPill inherits Rectangle {
+    in property <StatusKind> kind;
+    in property <string> text;
+    // Show the status's icon (neutral has none).
+    in property <bool> icon-shown: true;
+
+    property <brush> ink: root.kind == StatusKind.success ? FluentTheme.success : root.kind == StatusKind.critical ? FluentTheme.critical : root.kind == StatusKind.caution ? FluentTheme.caution : root.kind == StatusKind.informational ? FluentTheme.accent : FluentTheme.text-muted;
+    property <image> icon: root.kind == StatusKind.success ? FluentIcons.checkmark : root.kind == StatusKind.critical ? FluentIcons.error : root.kind == StatusKind.caution ? FluentIcons.alert : root.kind == StatusKind.informational ? FluentIcons.info : FluentIcons.clock;
+
+    height: 24px;
+    border-radius: 12px;
+    background: root.kind == StatusKind.success ? FluentTheme.success-fill : root.kind == StatusKind.critical ? FluentTheme.critical-fill : root.kind == StatusKind.caution ? FluentTheme.caution-fill : root.kind == StatusKind.informational ? FluentTheme.selected : FluentTheme.info-fill;
+    border-width: root.kind == StatusKind.neutral || root.kind == StatusKind.waiting ? 1px : 0;
+    border-color: FluentTheme.info-stroke;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+
+        if root.icon-shown && root.kind != StatusKind.neutral: Image {
+            y: (parent.height - 14px) / 2;
+            width: 14px;
+            height: 14px;
+            source: root.icon;
+            colorize: root.ink;
+        }
+        Text {
+            text: root.text;
+            font-size: TypeScale.caption;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+}
