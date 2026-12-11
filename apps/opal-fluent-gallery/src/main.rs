@@ -307,7 +307,8 @@ mod tests {
 
     /// The gallery's drop-downs, driven with the pointer as a person
     /// would. One click opens the list, whether or not the drop-down
-    /// had the keyboard; one that's off stays shut.
+    /// had the keyboard, and a click beside it closes it; one that's off
+    /// stays shut.
     #[test]
     fn one_click_opens_a_drop_down() {
         i_slint_backend_testing::init_no_event_loop();
@@ -330,6 +331,21 @@ mod tests {
             Some(true),
             "opens on the first click"
         );
+
+        // A click beside the list closes it, and it says so.
+        let beside = slint::LogicalPosition::new(1390.0, 10.0);
+        let window = ui.window();
+        window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+            position: beside,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position: beside,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(on.accessible_expanded(), Some(false), "closes beside");
+        on.mock_single_click(PointerEventButton::Left);
+        assert_eq!(on.accessible_expanded(), Some(true), "opens again");
 
         off.mock_single_click(PointerEventButton::Left);
         assert_eq!(off.accessible_expanded(), Some(false));

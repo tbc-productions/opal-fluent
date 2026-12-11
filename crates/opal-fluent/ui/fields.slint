@@ -75,7 +75,9 @@ export component ComboField inherits Rectangle {
     // How many characters were there before the last edit, to tell typing
     // on (which completes) from deleting (which doesn't).
     property <int> typed-count;
-    property <bool> list-open;
+    // Whether the list shows, however it closed: by a choice, a key or
+    // a click beside it.
+    property <bool> list-open: popup.is-open;
     property <int> highlight: -1;
     property <length> row-height: 32px;
     property <int> rows-shown: min(8, root.choices.length);
@@ -89,7 +91,6 @@ export component ComboField inherits Rectangle {
             return;
         }
         root.highlight = -1;
-        root.list-open = true;
         popup.show();
     }
 
@@ -99,7 +100,6 @@ export component ComboField inherits Rectangle {
             root.typed-count = root.text.character-count;
             root.committed(root.text);
         }
-        root.list-open = false;
         popup.close();
         input.focus();
     }
@@ -273,14 +273,8 @@ export component ComboField inherits Rectangle {
                 init => {
                     self.focus();
                 }
-                changed has-focus => {
-                    if !self.has-focus {
-                        root.list-open = false;
-                    }
-                }
                 key-pressed(event) => {
                     if event.text == Key.Escape || event.text == Key.Tab || (event.text == Key.UpArrow && event.modifiers.alt) {
-                        root.list-open = false;
                         popup.close();
                         input.focus();
                         return accept;
@@ -437,20 +431,20 @@ export component DropDown inherits Rectangle {
     in property <bool> enabled: true;
     callback chosen(index: int);
 
-    property <bool> list-open;
+    // Whether the list shows, however it closed: by a choice, a key or
+    // a click beside it.
+    property <bool> list-open: popup.is-open;
     property <int> highlight;
     property <length> row-height: 30px;
 
     function open-list() {
         if root.enabled && root.choices.length > 0 {
             root.highlight = root.current;
-            root.list-open = true;
             popup.show();
         }
     }
 
     function pick(index: int) {
-        root.list-open = false;
         popup.close();
         keys.focus();
         if index >= 0 && index < root.choices.length && index != root.current {
@@ -544,14 +538,8 @@ export component DropDown inherits Rectangle {
                 init => {
                     self.focus();
                 }
-                changed has-focus => {
-                    if !self.has-focus {
-                        root.list-open = false;
-                    }
-                }
                 key-pressed(event) => {
                     if event.text == Key.Escape || event.text == Key.Tab {
-                        root.list-open = false;
                         popup.close();
                         keys.focus();
                         return accept;
