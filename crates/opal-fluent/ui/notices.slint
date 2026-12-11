@@ -1,0 +1,273 @@
+// What a page tells about itself: a message across it with buttons to act
+// on (NoticeBar), a card for long work running in the background
+// (RunCard), and an info icon that shows a short table of facts
+// (InfoTip).
+
+import { Button } from "std-widgets.slint";
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, TypeScale } from "theme.slint";
+import { FocusRing, InfoSeverity, ProgressBar } from "widgets.slint";
+
+// A message across a page with buttons at its right (its children), such
+// as a missing disc with Retry and Skip: InfoBar's look, for a standing
+// problem the page can act on. Screen readers hear it as a polite live
+// region.
+export component NoticeBar inherits Rectangle {
+    in property <InfoSeverity> severity: InfoSeverity.informational;
+    in property <string> text;
+
+    property <bool> error: root.severity == InfoSeverity.error;
+    property <bool> warning: root.severity == InfoSeverity.warning;
+
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    background: root.error ? FluentTheme.critical-fill : root.warning ? FluentTheme.caution-fill : FluentTheme.panel;
+    border-color: root.error ? FluentTheme.critical-stroke : root.warning ? FluentTheme.caution-stroke : FluentTheme.card-stroke;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: root.text;
+    accessible-live-region: polite;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.error ? FluentIcons.error : root.warning ? FluentIcons.alert : FluentIcons.info;
+                colorize: root.error ? FluentTheme.critical : root.warning ? FluentTheme.caution : FluentTheme.accent;
+                width: 16px;
+                height: 16px;
+                accessible-role: none;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0;
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+            @children
+        }
+    }
+}
+
+// A card across the top of a page while long work runs in the
+// background: what it is and how far it has got, one progress bar, the
+// percentage, the time left and a Cancel button. The app writes every
+// word, so `percent` and `time-left` are text.
+export component RunCard inherits Rectangle {
+    // What is running.
+    in property <string> title;
+    // How many parts are done.
+    in property <string> detail;
+    // From 0 to 1.
+    in property <float> progress;
+    // The progress as a percentage, written.
+    in property <string> percent;
+    // How long is left, written.
+    in property <string> time-left;
+    in property <string> cancel-text;
+    in property <image> cancel-icon: FluentIcons.dismiss;
+    callback cancel();
+
+    background: FluentTheme.panel;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+
+        // In a narrow card the words give way (cut short with an
+        // ellipsis) before the bar goes below its minimum.
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            min-width: 0;
+            Text {
+                text: root.title;
+                color: FluentTheme.text;
+                font-size: TypeScale.body;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.detail;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                overflow: elide;
+            }
+        }
+
+        ProgressBar {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            value: root.progress;
+            label: root.title;
+        }
+
+        Text {
+            text: root.percent;
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        Text {
+            min-width: 0;
+            text: root.time-left;
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.cancel-text;
+                icon: root.cancel-icon;
+                colorize-icon: true;
+                clicked => {
+                    root.cancel();
+                }
+            }
+        }
+    }
+}
+
+// One line of an InfoTip: what it is, and its value.
+export struct InfoFact {
+    label: string,
+    value: string,
+}
+
+// The facts, as the tooltip and the keyboard tip show them.
+component FactTable inherits Rectangle {
+    in property <[InfoFact]> facts;
+    in property <length> label-width;
+
+    background: FluentTheme.flyout;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: FluentTheme.card-shadow-near;
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        for fact in root.facts: HorizontalLayout {
+            spacing: 16px;
+            Text {
+                width: root.label-width;
+                text: fact.label;
+                color: FluentTheme.text-muted;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: fact.value;
+                color: FluentTheme.text;
+                font-size: TypeScale.body-compact;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// An info icon after a label that shows a short table of facts (such as
+// a profile's settings) in a tooltip, on hover or while it has the
+// keyboard. Screen readers hear the facts as its description, from
+// `spoken`.
+export component InfoTip inherits Rectangle {
+    in property <[InfoFact]> facts;
+    // What the facts are about, as its accessible name.
+    in property <string> label;
+    // The facts as one line, for screen readers.
+    in property <string> spoken;
+    // The width of the facts' labels.
+    in property <length> label-width: 90px;
+
+    width: 20px;
+    min-height: 20px;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-description: root.spoken;
+    accessible-action-default => {
+        focus.focus();
+    }
+
+    Image {
+        source: FluentIcons.info;
+        width: 14px;
+        height: 14px;
+        colorize: touch.has-hover || focus.has-focus ? FluentTheme.text : FluentTheme.text-muted;
+        accessible-role: none;
+    }
+
+    touch := TouchArea {
+        Tooltip {
+            FactTable {
+                facts: root.facts;
+                label-width: root.label-width;
+            }
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        changed has-focus => {
+            if self.has-focus {
+                keyboard-tip.show();
+            } else {
+                keyboard-tip.close();
+            }
+        }
+    }
+
+    // With the keyboard, the facts show under the icon while it has focus.
+    keyboard-tip := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        close-policy: no-auto-close;
+        FactTable {
+            facts: root.facts;
+            label-width: root.label-width;
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}

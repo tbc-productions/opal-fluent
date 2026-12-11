@@ -1,0 +1,402 @@
+// Dates: a field showing one, with a calendar that opens under it, as
+// Fluent's CalendarDatePicker, and the calendar on its own. Dates are
+// whole days since 1 January 1970 (`CivilDate` turns them into a year,
+// month and day and back), so a day's neighbours are a subtraction away.
+//
+// In the field, Up and Down step a day and Alt+Down (or Return, Space or
+// a click) opens the calendar. In the calendar, the arrow keys move a day
+// or a week, Page Up and Page Down a month (with Shift, a year), Home and
+// End go to the ends of the week, Return chooses and Escape closes.
+//
+// The words come from `DateTools`, which the app fills in its own
+// language: re-export it from the app's main `.slint` file and set its
+// callbacks and words for each window.
+
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+import { FieldBox } from "fields.slint";
+
+export struct CalendarDay {
+    year: int,
+    month: int,
+    day: int,
+}
+
+// Days since 1 January 1970 and back, by Howard Hinnant's civil
+// calendar algorithms (proleptic Gregorian).
+export global CivilDate {
+    public pure function from-ymd(year: int, month: int, day: int) -> int {
+        let y = month <= 2 ? year - 1 : year;
+        let era = floor(y / 400);
+        let yoe = y - era * 400;
+        let mp = month > 2 ? month - 3 : month + 9;
+        let doy = floor((153 * mp + 2) / 5) + day - 1;
+        let doe = yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy;
+        return era * 146097 + doe - 719468;
+    }
+
+    public pure function to-ymd(days: int) -> CalendarDay {
+        let z = days + 719468;
+        let era = floor(z / 146097);
+        let doe = z - era * 146097;
+        let yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365);
+        let doy = doe - (365 * yoe + floor(yoe / 4) - floor(yoe / 100));
+        let mp = floor((5 * doy + 2) / 153);
+        let day = doy - floor((153 * mp + 2) / 5) + 1;
+        let month = mp < 10 ? mp + 3 : mp - 9;
+        return { year: yoe + era * 400 + (month <= 2 ? 1 : 0), month: month, day: day };
+    }
+
+    // 0 for Monday to 6 for Sunday (1 January 1970 was a Thursday).
+    public pure function weekday(days: int) -> int {
+        return mod(mod(days + 3, 7) + 7, 7);
+    }
+
+    public pure function days-in-month(year: int, month: int) -> int {
+        return month == 12 ? 31 : self.from-ymd(year, month + 1, 1) - self.from-ymd(year, month, 1);
+    }
+
+    // The same day `by` months on, kept inside the month it lands in.
+    public pure function add-months(days: int, by: int) -> int {
+        let date = self.to-ymd(days);
+        let index = date.year * 12 + date.month - 1 + by;
+        let year = floor(index / 12);
+        let month = index - year * 12 + 1;
+        return self.from-ymd(year, month, min(date.day, self.days-in-month(year, month)));
+    }
+}
+
+// The words dates are shown and read out with, in the app's language.
+// The app fills every one.
+export global DateTools {
+    // A date in a field, short ("Sun 6 Dec 2026").
+    pure callback format(days: int) -> string;
+    // A date in full, for screen readers ("Sunday 6 December 2026").
+    pure callback spoken(days: int) -> string;
+    // A month's heading ("December 2026").
+    pure callback month-title(year: int, month: int) -> string;
+    // The days of the week, short, Monday first.
+    in property <[string]> weekdays;
+    // Where a week starts: 0 for Monday to 6 for Sunday.
+    in property <int> first-weekday: 0;
+    // The calendar's buttons, and the calendar itself, read out.
+    in property <string> previous-month;
+    in property <string> next-month;
+    in property <string> calendar;
+}
+
+// A month of days to choose from, with the month before and after a click
+// (or Page Up and Page Down) away. `cursor` is the day the keyboard is on.
+export component Calendar inherits VerticalLayout {
+    // The day chosen, and today (marked with a ring), as days since 1970.
+    in property <int> value;
+    in property <int> today: -1;
+    in-out property <int> cursor;
+    callback chosen(days: int);
+    callback cancelled();
+
+    property <length> cell: 36px;
+    property <CalendarDay> shown: CivilDate.to-ymd(root.cursor);
+    property <int> first-of-month: CivilDate.from-ymd(root.shown.year, root.shown.month, 1);
+    property <int> grid-start: root.first-of-month - mod(CivilDate.weekday(root.first-of-month) - DateTools.first-weekday + 7, 7);
+
+    public function focus-days() {
+        keys.focus();
+    }
+
+    padding: 12px;
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 4px;
+        Text {
+            horizontal-stretch: 1;
+            text: DateTools.month-title(root.shown.year, root.shown.month);
+            color: FluentTheme.text;
+            font-size: TypeScale.body;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        for step[index] in [-1, 1]: Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: FluentTheme.control-radius;
+            background: step-touch.pressed ? FluentTheme.pressed : step-touch.has-hover ? FluentTheme.tab-hover : transparent;
+            accessible-role: button;
+            accessible-label: step < 0 ? DateTools.previous-month : DateTools.next-month;
+            accessible-action-default => {
+                root.cursor = CivilDate.add-months(root.cursor, step);
+            }
+
+            Image {
+                width: 14px;
+                height: 14px;
+                source: step < 0 ? FluentIcons.chevron-up : FluentIcons.chevron-down;
+                colorize: FluentTheme.text-muted;
+                accessible-role: none;
+            }
+
+            step-touch := TouchArea {
+                clicked => {
+                    root.cursor = CivilDate.add-months(root.cursor, step);
+                }
+            }
+
+            Tooltip {
+                text: @markdown("\{step < 0 ? DateTools.previous-month : DateTools.next-month}");
+            }
+        }
+    }
+
+    // The days of the week.
+    HorizontalLayout {
+        for i in 7: Text {
+            width: root.cell;
+            text: DateTools.weekdays[mod(i + DateTools.first-weekday, 7)];
+            color: FluentTheme.text-muted;
+            font-size: TypeScale.caption;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    keys := FocusScope {
+        width: 7 * root.cell;
+        height: 6 * root.cell;
+        accessible-role: AccessibleRole.table;
+        accessible-label: DateTools.month-title(root.shown.year, root.shown.month);
+
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.cursor -= 1;
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.cursor += 1;
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.cursor -= 7;
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.cursor += 7;
+                return accept;
+            }
+            if event.text == Key.PageUp {
+                root.cursor = CivilDate.add-months(root.cursor, event.modifiers.shift ? -12 : -1);
+                return accept;
+            }
+            if event.text == Key.PageDown {
+                root.cursor = CivilDate.add-months(root.cursor, event.modifiers.shift ? 12 : 1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.cursor -= mod(CivilDate.weekday(root.cursor) - DateTools.first-weekday + 7, 7);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.cursor += 6 - mod(CivilDate.weekday(root.cursor) - DateTools.first-weekday + 7, 7);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                root.chosen(root.cursor);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+
+        for i in 42: cell := Rectangle {
+            property <int> days: root.grid-start + i;
+            property <CalendarDay> date: CivilDate.to-ymd(self.days);
+            property <bool> in-month: self.date.month == root.shown.month;
+            property <bool> picked: self.days == root.value;
+
+            x: mod(i, 7) * root.cell;
+            y: floor(i / 7) * root.cell;
+            width: root.cell;
+            height: root.cell;
+            accessible-role: button;
+            accessible-label: DateTools.spoken(self.days);
+            accessible-item-selected: self.picked;
+            accessible-action-default => {
+                root.chosen(self.days);
+            }
+
+            Rectangle {
+                x: 2px;
+                y: 2px;
+                width: parent.width - 4px;
+                height: parent.height - 4px;
+                border-radius: self.height / 2;
+                background: cell.picked ? FluentTheme.accent : day-touch.pressed ? FluentTheme.pressed : day-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                border-width: cell.days == root.today && !cell.picked ? 1px : 0;
+                border-color: FluentTheme.accent;
+
+                Text {
+                    text: cell.date.day;
+                    color: cell.picked ? FluentTheme.on-accent : cell.in-month ? FluentTheme.text : FluentTheme.text-faint;
+                    font-size: TypeScale.body-compact;
+                    font-weight: cell.picked ? 600 : 400;
+                    accessible-role: none;
+                }
+            }
+
+            FocusRing {
+                shown: keys.has-focus && cell.days == root.cursor;
+                radius: root.cell / 2;
+                outset: 0;
+            }
+
+            day-touch := TouchArea {
+                clicked => {
+                    root.chosen(cell.days);
+                }
+            }
+        }
+    }
+}
+
+// A date field: the date, and a calendar button that opens a Calendar
+// under it. `edited` runs with the new date (days since 1970).
+export component DateField inherits Rectangle {
+    in property <int> value;
+    in property <int> today: -1;
+    // What the date is, for screen readers.
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> invalid;
+    callback edited(days: int);
+    out property <bool> has-focus: keys.has-focus;
+
+    property <bool> calendar-open;
+
+    function open-calendar() {
+        if root.enabled {
+            root.calendar-open = true;
+            popup.show();
+        }
+    }
+
+    height: 32px;
+    min-width: 120px;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: DateTools.spoken(root.value);
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.calendar-open;
+    accessible-action-expand => {
+        root.open-calendar();
+    }
+    accessible-action-increment => {
+        root.edited(root.value + 1);
+    }
+    accessible-action-decrement => {
+        root.edited(root.value - 1);
+    }
+    forward-focus: keys;
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow && !event.modifiers.alt {
+                root.edited(root.value + 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow && !event.modifiers.alt {
+                root.edited(root.value - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow || event.text == Key.F4 || event.text == Key.Return || event.text == " " {
+                root.open-calendar();
+                return accept;
+            }
+            reject
+        }
+
+        FieldBox {
+            focused: keys.has-focus;
+            invalid: root.invalid;
+            enabled: root.enabled;
+            hovered: touch.has-hover;
+
+            Text {
+                x: 10px;
+                width: parent.width - 48px;
+                text: DateTools.format(root.value);
+                color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            Image {
+                x: parent.width - 30px;
+                width: 16px;
+                height: 16px;
+                source: FluentIcons.calendar;
+                colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                accessible-role: none;
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    keys.focus();
+                    root.open-calendar();
+                }
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: 7 * 36px + 24px;
+        height: 6 * 36px + 24px + 32px + 20px + 16px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: FluentTheme.flyout;
+            border-radius: FluentTheme.radius;
+            border-width: 1px;
+            border-color: FluentTheme.card-stroke;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: FluentTheme.card-shadow-near;
+            accessible-role: groupbox;
+            accessible-label: DateTools.calendar;
+
+            calendar := Calendar {
+                value: root.value;
+                today: root.today;
+                cursor: root.value;
+                init => {
+                    self.focus-days();
+                }
+                chosen(days) => {
+                    root.calendar-open = false;
+                    popup.close();
+                    keys.focus();
+                    if days != root.value {
+                        root.edited(days);
+                    }
+                }
+                cancelled => {
+                    root.calendar-open = false;
+                    popup.close();
+                    keys.focus();
+                }
+            }
+        }
+    }
+}

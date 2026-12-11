@@ -1,11 +1,13 @@
 // Panes beside or under a main view, such as an inspector: a split with
 // the panes stacked, a pane's header, a list whose rows can be dragged into
-// a new order (layers), and the pill that shows a task's status.
+// a new order (layers), the pill that shows a task's status, and a
+// scrolling grid of tiles.
 //
 // Side by side splits are `SplitView` in widgets.slint.
 
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
 import { FocusRing, IconButton } from "widgets.slint";
 
 // Two panes, one above the other, with a divider between them that can be
@@ -522,4 +524,37 @@ export component StatusPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
+}
+
+// Tiles of one size in rows, as many to a row as fit and centred, that
+// scroll, such as pictures to choose from. The tiles are the children:
+// repeat them over the model and place each with `tile-x(index)` and
+// `tile-y(index)`, at `tile-width` by `tile-height`. `count` is how many
+// there are.
+export component TileGrid inherits ScrollView {
+    in property <int> count;
+    in property <length> tile-width: 168px;
+    in property <length> tile-height: 144px;
+    in property <length> gap: 8px;
+    // The least room at the left and right, and the room above and below.
+    in property <length> side-margin: 24px;
+    in property <length> top-margin: 8px;
+    // What the tiles are, for screen readers.
+    in property <string> label;
+    out property <int> columns: max(1, floor((root.width - 2 * root.side-margin + root.gap) / (root.tile-width + root.gap)));
+
+    // The grid's left edge, so it sits in the middle.
+    property <length> left: max(root.side-margin, (root.width - root.columns * (root.tile-width + root.gap) + root.gap) / 2);
+
+    public pure function tile-x(index: int) -> length {
+        root.left + mod(index, root.columns) * (root.tile-width + root.gap)
+    }
+
+    public pure function tile-y(index: int) -> length {
+        root.top-margin + floor(index / root.columns) * (root.tile-height + root.gap)
+    }
+
+    accessible-role: list;
+    accessible-label: root.label;
+    content-height: ceil(root.count / root.columns) * (root.tile-height + root.gap) + 2 * root.top-margin;
 }

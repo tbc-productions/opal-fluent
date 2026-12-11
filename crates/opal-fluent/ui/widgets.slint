@@ -471,6 +471,9 @@ export component HelpButton inherits Rectangle {
     // 20 px after a label; 32 px (with an 18 px icon) on a toolbar.
     in property <length> size: 20px;
     in property <length> icon-size: 16px;
+    // The question mark, or `FluentIcons.info` for facts rather than
+    // help.
+    in property <image> icon: FluentIcons.help;
 
     // The tip's size: as Fluent's teaching tip, 240 to 420 px wide, and
     // never wider than the window allows.
@@ -523,7 +526,7 @@ export component HelpButton inherits Rectangle {
         animate background { duration: Motion.hover; easing: ease; }
 
         Image {
-            source: FluentIcons.help;
+            source: root.icon;
             width: root.icon-size;
             height: root.icon-size;
             colorize: root.open ? FluentTheme.accent : touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
