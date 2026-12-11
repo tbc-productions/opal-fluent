@@ -2,7 +2,7 @@
 
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
-number, slider, tags, radio buttons, a progress bar, font, weight and colour fields, a data table, the ribbon, a
+number, slider, tags, radio buttons, a progress bar, font, weight and colour fields, a combo field that completes as you type, a date field and calendar, a search field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
 gallery picker with its own flyout, menus written once as lists and drawn as Windows 11's or by Slint, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
@@ -38,6 +38,15 @@ export { MenuChoice, Menus } from "@opal-fluent/menus.slint";
 use generated::{ColourTools, FontTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools};
 opal_fluent::install!(window, texts);
 ```
+
+Dates have their own global, `DateTools`, since how a date is written
+depends on the app's language: re-export it (`export { DateTools } from
+"@opal-fluent/calendar.slint";`) and set its `format`, `spoken` and
+`month-title` callbacks and its words in each window that has a
+`DateField` or `Calendar`. Dates are days since 1 January 1970.
+
+`ComboField` leaves matching to the app: give it a `complete` callback
+that returns a `Completed` (from `@opal-fluent/fields.slint`).
 
 ## Menus
 
@@ -77,7 +86,7 @@ opens on a right-click over what it holds.
 ## Seeing the controls
 
 ```sh
-cargo run -p opal-fluent-gallery            # add --dark, --long or --size 480x900
+cargo run -p opal-fluent-gallery            # add --dark, --long, --size 480x900 or --scroll 3300
 ```
 
 The files are under MPL-2.0; the icons are Microsoft's Fluent UI System

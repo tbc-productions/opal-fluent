@@ -2,7 +2,7 @@
 // light and dark and with worst-case text. A developer's tool: its sample
 // words are written here, not translated.
 
-import { Palette, ScrollView, Switch } from "std-widgets.slint";
+import { Button, Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
 import { AnchorGrid, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
@@ -13,6 +13,13 @@ import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
 import { SplitView } from "@opal-fluent/widgets.slint";
+import { ComboField, Completed, DropDown, SearchField, TokenField } from "@opal-fluent/fields.slint";
+import { Calendar, CivilDate, DateField } from "@opal-fluent/calendar.slint";
+import { Segmented, TickMenuButton, ToggleChip } from "@opal-fluent/choices.slint";
+import { InfoTip, NoticeBar, RunCard } from "@opal-fluent/notices.slint";
+import { RibbonPrimaryButton } from "@opal-fluent/ribbon.slint";
+import { TileGrid } from "@opal-fluent/panes.slint";
+import { MenuChoice } from "@opal-fluent/menus.slint";
 
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
@@ -23,6 +30,8 @@ export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
 export { TimeFields } from "@opal-fluent/time-field.slint";
 export { ToggleText } from "@opal-fluent/widgets.slint";
+export { DateTools } from "@opal-fluent/calendar.slint";
+export { Completed } from "@opal-fluent/fields.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -53,6 +62,23 @@ export component GalleryWindow inherits Window {
     in-out property <[ReorderItem]> layers;
     callback layer-moved(from: int, to: int);
     callback layer-toggled(index: int);
+    // Completes a name from `names` (Rust matches them).
+    pure callback complete(typed: string) -> Completed;
+    // Where the page is scrolled to (for screenshots).
+    in-out property <length> scroll-y;
+    // Today, as days since 1970 (Rust sets it).
+    in property <int> today: CivilDate.from-ymd(2026, 12, 6);
+    property <string> name: "Sam Lee";
+    property <[string]> names: ["Alex Morgan", "Jordan Patel", "Sam Lee", "Samira Khan", "Taylor Nguyen"];
+    property <int> date: CivilDate.from-ymd(2026, 12, 6);
+    property <int> cursor: CivilDate.from-ymd(2026, 12, 6);
+    property <int> view: 0;
+    property <int> zoom: 1;
+    property <[bool]> chips: [true, false, true];
+    property <bool> tick-a: true;
+    property <bool> tick-b;
+    property <bool> tick-c: true;
+    property <string> search;
     property <int> layer: 0;
     property <length> pane-width;
     property <length> layers-height;
@@ -102,6 +128,7 @@ export component GalleryWindow inherits Window {
     default-font-family: TypeScale.family;
 
     ScrollView {
+        content-y <=> root.scroll-y;
         VerticalLayout {
             padding: 24px;
             spacing: 16px;
@@ -150,6 +177,7 @@ export component GalleryWindow inherits Window {
                             alignment: start;
                             Link { text: root.long ? "Refresh every item from its source again" : "Refresh"; }
                             HelpButton { text: root.long ? root.long-text : "Help sits in a tip, not under the field."; label: "About links"; }
+                            HelpButton { icon: FluentIcons.info; text: "Facts, rather than help, take the info icon."; label: "Details"; }
                         }
                         // A confirmation's footer: the danger button only
                         // confirms an answer that destroys something.
@@ -389,6 +417,187 @@ export component GalleryWindow inherits Window {
                             spacing: 24px;
                             EmptyState { icon: FluentIcons.search; title: root.long ? "Nothing matches everything you typed" : "No results"; horizontal-stretch: 1; }
                             AnchorGrid { label: "Position"; names: ["Top left", "Top", "Top right", "Left", "Centre", "Right", "Bottom left", "Bottom", "Bottom right"]; chosen(x, y) => { self.px = x; self.py = y; } }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 16px;
+
+                    Card {
+                        title: "Text fields and dates";
+                        Label { text: root.long ? "The person who gave the talk, chosen from everyone so far or typed" : "Name"; }
+                        ComboField {
+                            text <=> root.name;
+                            label: "Name";
+                            placeholder: "Type or choose";
+                            hint: root.long ? "Seen in every talk" : "3 talks";
+                            choices: root.names;
+                            complete(typed) => { root.complete(typed) }
+                            committed(t) => { root.name = t; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            ComboField { width: 180px; text: "Unknown person"; label: "Invalid"; invalid: true; problem: "Choose someone from the list."; choices: root.names; }
+                            ComboField { width: 180px; text: "Alex Morgan"; label: "Disabled"; enabled: false; choices: root.names; }
+                        }
+                        Label { text: "Search"; }
+                        SearchField { text <=> root.search; placeholder: root.long ? "Search every setting, page and help topic by name" : "Search settings"; }
+                        Label { text: "Date"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            DateField { width: 180px; value: root.date; today: root.today; label: "Date"; edited(d) => { root.date = d; root.cursor = d; } }
+                            DateField { width: 180px; value: root.date; label: "Invalid date"; invalid: true; }
+                            DateField { width: 180px; value: root.date; label: "Disabled date"; enabled: false; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                background: FluentTheme.flyout;
+                                border-radius: FluentTheme.radius;
+                                border-width: 1px;
+                                border-color: FluentTheme.card-stroke;
+                                Calendar { value: root.date; today: root.today; cursor <=> root.cursor; chosen(d) => { root.date = d; } }
+                            }
+                        }
+                        Label { text: "Drop-down, for a ribbon row"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            DropDown { width: 150px; choices: ["Sentence case", "Title case", root.long ? "Every word in capitals, as a heading" : "Capitals"]; current: root.long ? 2 : 0; label: "Case"; }
+                            DropDown { width: 150px; choices: ["Sentence case"]; current: 0; label: "Case"; enabled: false; }
+                        }
+                        Label { text: "Words and values"; }
+                        TokenField {
+                            label: "Title";
+                            value: "Annual report: Sam Lee";
+                            parts: [{ text: root.long ? "A report on everything that happened" : "Annual report" }, { text: "Author", token: true }, { text: "–" }, { text: "Year", token: true }];
+                        }
+                    }
+
+                    Card {
+                        title: "Choices";
+                        HorizontalLayout {
+                            alignment: start;
+                            Segmented { choices: ["Public", root.long ? "Only people with the link" : "Unlisted", "Private"]; current <=> root.view; label: "Visibility"; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Segmented { choices: ["Small", "Large"]; current: 1; label: "Size"; enabled: false; }
+                        }
+                        FlexboxLayout {
+                            spacing: 8px;
+                            ToggleChip { text: "Video"; chosen: root.chips[0]; switched(on) => { root.chips[0] = on; } }
+                            ToggleChip { text: root.long ? "Audio only, at the highest quality" : "Audio"; chosen: root.chips[1]; switched(on) => { root.chips[1] = on; } }
+                            ToggleChip { text: "Pictures"; chosen: root.chips[2]; switched(on) => { root.chips[2] = on; } }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            TickMenuButton {
+                                width: 240px;
+                                label: "Parts";
+                                text: (root.tick-a ? "Title " : "") + (root.tick-b ? "Author " : "") + (root.tick-c ? "Date" : "");
+                                choices: [
+                                    { id: "a", text: "Title", checkable: true, checked: root.tick-a },
+                                    { id: "b", text: root.long ? "The author, with their whole title" : "Author", checkable: true, checked: root.tick-b },
+                                    { id: "c", text: "Date", checkable: true, checked: root.tick-c },
+                                ];
+                                toggled(id) => {
+                                    if id == "a" { root.tick-a = !root.tick-a; }
+                                    if id == "b" { root.tick-b = !root.tick-b; }
+                                    if id == "c" { root.tick-c = !root.tick-c; }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "Progress and notices";
+                        RunCard {
+                            title: root.long ? "Exporting every file for the archive" : "Exporting";
+                            detail: "3 of 5 done";
+                            progress: 0.68;
+                            percent: "68%";
+                            time-left: root.long ? "About 2 hours 40 min left" : "7 min left";
+                            cancel-text: "Cancel";
+                        }
+                        RunCard {
+                            title: "Uploading";
+                            detail: "1 of 2 done";
+                            progress: 0.25;
+                            percent: "25%";
+                            time-left: "2 min left";
+                            cancel-text: "Cancel";
+                        }
+                        NoticeBar {
+                            severity: InfoSeverity.error;
+                            text: root.long ? root.long-text : "There’s no disc in the drive. Insert a blank disc.";
+                            Button { text: "Retry"; }
+                            Button { text: "Skip"; }
+                        }
+                        NoticeBar {
+                            severity: InfoSeverity.warning;
+                            text: "Two files are out of date.";
+                            Button { text: "Update"; }
+                        }
+                        NoticeBar { text: "Nothing has been exported yet."; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Label { text: root.long ? "High quality video for the archive" : "HD video"; color: FluentTheme.text; vertical-alignment: center; }
+                            InfoTip {
+                                label: "HD video settings";
+                                spoken: "Size 1920 × 1080, 30 frames a second, H.264.";
+                                facts: [
+                                    { label: "Size", value: "1920 × 1080" },
+                                    { label: "Frame rate", value: "30 a second" },
+                                    { label: "Codec", value: root.long ? "H.264, high profile, level 4.2" : "H.264" },
+                                ];
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "Ribbon primary button";
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            RibbonPrimaryButton { icon: FluentIcons.ok; label: root.long ? "Publish everything" : "Publish"; tip: "Publish to every destination"; }
+                            RibbonPrimaryButton { icon: FluentIcons.ok; label: "Publish"; enabled: false; }
+                            VerticalLayout {
+                                alignment: center;
+                                RibbonPrimaryButton { icon: FluentIcons.ok; label: "Publish"; compact: true; }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "Tile grid";
+                        Rectangle {
+                            height: 220px;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.divider;
+                            clip: true;
+                            grid := TileGrid {
+                                count: 7;
+                                tile-width: 120px;
+                                tile-height: 90px;
+                                label: "Pictures";
+                                for i in 7: Rectangle {
+                                    x: grid.tile-x(i);
+                                    y: grid.tile-y(i);
+                                    width: grid.tile-width;
+                                    height: grid.tile-height;
+                                    border-radius: FluentTheme.control-radius;
+                                    border-width: i == 1 ? 2px : 1px;
+                                    border-color: i == 1 ? FluentTheme.accent : FluentTheme.divider;
+                                    background: i == 1 ? FluentTheme.selected : FluentTheme.control;
+                                    Text { text: root.long && i == 0 ? "A picture with a long name" : "Picture \{i + 1}"; color: FluentTheme.text; font-size: TypeScale.body; overflow: elide; width: parent.width - 16px; horizontal-alignment: center; }
+                                }
+                            }
                         }
                     }
                 }

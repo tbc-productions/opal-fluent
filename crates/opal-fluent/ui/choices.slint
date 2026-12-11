@@ -1,0 +1,202 @@
+// Choosing among a few things in little room: a row of joined buttons
+// that picks one (Segmented), a chip that is on or off (ToggleChip), and
+// a button that opens a menu of choices to tick (TickMenuButton).
+
+import { Button } from "std-widgets.slint";
+import { FluentIcons } from "icons.slint";
+import { FluentTheme, Motion, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+import { ChoiceMenu, MenuChoice } from "menus.slint";
+
+// A row of joined buttons that picks one of a few choices. Left and Right
+// move the choice; `chosen` runs with the new index.
+export component Segmented inherits Rectangle {
+    in property <[string]> choices;
+    in-out property <int> current;
+    // What it chooses, for screen readers.
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback chosen(int);
+
+    function pick(index: int) {
+        if !root.enabled || index < 0 || index >= root.choices.length {
+            return;
+        }
+        root.current = index;
+        root.chosen(index);
+    }
+
+    height: 32px;
+    border-radius: FluentTheme.control-radius;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    background: FluentTheme.control;
+    accessible-role: AccessibleRole.tab-list;
+    accessible-label: root.label;
+
+    row := HorizontalLayout {
+        padding: 1px;
+        spacing: 0;
+        for choice[i] in root.choices: Rectangle {
+            border-radius: FluentTheme.control-radius - 1px;
+            background: i == root.current ? FluentTheme.selected : touch.has-hover && root.enabled ? FluentTheme.tab-hover : transparent;
+            animate background { duration: Motion.hover; easing: ease; }
+            accessible-role: AccessibleRole.tab;
+            accessible-label: choice;
+            accessible-item-selected: i == root.current;
+            accessible-item-index: i;
+            accessible-item-count: root.choices.length;
+            accessible-action-default => {
+                root.pick(i);
+            }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: choice;
+                    color: !root.enabled ? FluentTheme.text-faint : i == root.current ? FluentTheme.text : FluentTheme.text-muted;
+                    font-size: TypeScale.body;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    accessible-role: none;
+                }
+            }
+
+            touch := TouchArea {
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => {
+                    root.pick(i);
+                    focus.focus();
+                }
+            }
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.pick(root.current - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.pick(root.current + 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// A chip that is on or off, such as one of several files to include: on,
+// it is tinted with a tick before its words. A click, Space or Return
+// switches it; `switched` runs with the new state.
+export component ToggleChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> chosen;
+    callback switched(bool);
+
+    height: 26px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: root.chosen ? FluentTheme.accent : FluentTheme.divider;
+    background: root.chosen ? FluentTheme.selected : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background, border-color { duration: Motion.hover; easing: ease; }
+    accessible-role: AccessibleRole.checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => {
+        root.switched(!root.chosen);
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        if root.chosen: Image {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            source: FluentIcons.checkmark;
+            colorize: FluentTheme.text;
+            accessible-role: none;
+        }
+        Text {
+            text: root.text;
+            color: FluentTheme.text;
+            font-size: TypeScale.body-compact;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.switched(!root.chosen);
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.switched(!root.chosen);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        radius: 13px;
+    }
+}
+
+// A button showing what is ticked in a menu of choices, such as the
+// parts to include. Give `choices` with `checkable` set and `checked` on
+// those ticked; `toggled` runs with the id of the one clicked, and the
+// app ticks or unticks it. `text` is what the button shows (a summary
+// of the ticked ones).
+export component TickMenuButton inherits Rectangle {
+    in property <[MenuChoice]> choices;
+    in property <string> text;
+    // What the choices are, for screen readers.
+    in property <string> label;
+    callback toggled(id: string);
+
+    height: 32px;
+
+    menu := ChoiceMenu {
+        right-click: false;
+        choices: root.choices;
+        label: root.label;
+        chosen(id) => {
+            root.toggled(id);
+        }
+
+        Button {
+            width: root.width;
+            height: root.height;
+            text: root.text;
+            accessible-label: root.label;
+            accessible-value: root.text;
+            clicked => {
+                menu.open({ x: 0, y: root.height });
+            }
+        }
+    }
+}

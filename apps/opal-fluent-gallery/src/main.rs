@@ -1,8 +1,9 @@
 //! Every shared Fluent control on one page, for checking them by eye.
 //!
 //! `opal-fluent-gallery [--dark | --light] [--long] [--expand]
-//! [--size WxH] [--shot FILE]`: `--long` starts with worst-case text,
-//! `--expand` opens the gallery picker's flyout, and `--shot` saves a
+//! [--size WxH] [--scroll Y] [--shot FILE]`: `--long` starts with
+//! worst-case text, `--expand` opens the gallery picker's flyout,
+//! `--scroll` starts scrolled down `Y` pixels, and `--shot` saves a
 //! picture of the window and quits.
 
 use std::error::Error;
@@ -17,9 +18,9 @@ mod generated {
 }
 
 use generated::{
-    ColourTools, FontTools, GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText,
-    MenuChoice, Menus, Motion, Palette, ParsedColour, ReorderItem, TagTools, TimeFields,
-    ToggleText,
+    ColourTools, Completed, DateTools, FontTools, GalleryItem, GalleryTools, GalleryWindow,
+    HelpTips, InfoBarText, MenuChoice, Menus, Motion, Palette, ParsedColour, ReorderItem, TagTools,
+    TimeFields, ToggleText,
 };
 
 #[derive(Default)]
@@ -28,6 +29,7 @@ struct Args {
     long: bool,
     expand: bool,
     size: Option<(f32, f32)>,
+    scroll: f32,
     shot: Option<PathBuf>,
 }
 
@@ -43,6 +45,12 @@ impl Args {
                 "--expand" => args.expand = true,
                 "--shot" => {
                     args.shot = Some(PathBuf::from(iter.next().ok_or("--shot needs a file")?));
+                }
+                "--scroll" => {
+                    let y = iter.next().ok_or("--scroll needs a number of pixels")?;
+                    args.scroll = y
+                        .parse()
+                        .map_err(|_| format!("--scroll wants pixels, not {y}"))?;
                 }
                 "--size" => {
                     let size = iter.next().ok_or("--size needs WIDTHxHEIGHT")?;
@@ -140,6 +148,94 @@ fn show_layers(ui: &GalleryWindow) {
     });
 }
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// A day since 1 January 1970 as its year, month (1 to 12), day and
+/// weekday (0 for Monday), by Howard Hinnant's civil calendar algorithm.
+fn civil(days: i32) -> (i32, usize, i32, usize) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i32::from(month <= 2);
+    let weekday = (days + 3).rem_euclid(7);
+    (
+        year,
+        usize::try_from(month).unwrap_or(1),
+        day,
+        usize::try_from(weekday).unwrap_or(0),
+    )
+}
+
+/// The date field's words, in the gallery's English.
+fn install_dates(ui: &GalleryWindow) {
+    let tools = ui.global::<DateTools<'_>>();
+    tools.on_format(|days| {
+        let (year, month, day, weekday) = civil(days);
+        format!(
+            "{} {day} {} {year}",
+            &WEEKDAYS[weekday][..3],
+            &MONTHS[month - 1][..3]
+        )
+        .into()
+    });
+    tools.on_spoken(|days| {
+        let (year, month, day, weekday) = civil(days);
+        format!("{} {day} {} {year}", WEEKDAYS[weekday], MONTHS[month - 1]).into()
+    });
+    tools.on_month_title(|year, month| {
+        let name = usize::try_from(month - 1)
+            .ok()
+            .and_then(|m| MONTHS.get(m))
+            .unwrap_or(&"");
+        format!("{name} {year}").into()
+    });
+    let short: Vec<slint::SharedString> = WEEKDAYS.iter().map(|d| d[..2].into()).collect();
+    tools.set_weekdays(slint::ModelRc::new(slint::VecModel::from(short)));
+    tools.set_previous_month("Previous month".into());
+    tools.set_next_month("Next month".into());
+    tools.set_calendar("Calendar".into());
+}
+
+/// Completes a name from the sample names, keeping what was typed.
+fn complete(names: &[&str], typed: &str) -> Completed {
+    let lower = typed.to_lowercase();
+    names
+        .iter()
+        .find(|name| name.to_lowercase().starts_with(&lower) && name.len() >= typed.len())
+        .map_or_else(Completed::default, |name| Completed {
+            text: (*name).into(),
+            typed_end: i32::try_from(typed.len()).unwrap_or(0),
+            end: i32::try_from(name.len()).unwrap_or(0),
+        })
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse()?;
     let ui = GalleryWindow::new()?;
@@ -149,6 +245,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     ui.set_long(args.long);
     show_layers(&ui);
+    install_dates(&ui);
+    ui.on_complete(|typed| {
+        complete(
+            &[
+                "Alex Morgan",
+                "Jordan Patel",
+                "Sam Lee",
+                "Samira Khan",
+                "Taylor Nguyen",
+            ],
+            &typed,
+        )
+    });
     if let Some((width, height)) = args.size {
         ui.window().set_size(slint::LogicalSize::new(width, height));
     }
@@ -157,6 +266,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     ui.global::<Motion<'_>>().set_reduce(true);
     ui.show()?;
+    ui.set_scroll_y(-args.scroll);
     if args.expand {
         ui.invoke_expand_picker();
     }

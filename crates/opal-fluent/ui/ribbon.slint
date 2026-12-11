@@ -1,9 +1,10 @@
 // The editor's ribbon, as in a word processor: a row of tabs and, under
 // it, the chosen tab's commands in labelled groups. Buttons come in three
 // sizes (large with the label under the icon, small with it beside, and
-// icon only); some open a menu or a flyout, marked with a chevron. A
-// gallery shows a row of choices with arrows to page through them and an
-// expander that shows them all.
+// icon only), and a page's main command fills with the accent
+// (RibbonPrimaryButton); some open a menu or a flyout, marked with a
+// chevron. A gallery shows a row of choices with arrows to page through
+// them and an expander that shows them all.
 //
 // One flyout is open at a time (`RibbonFlyouts`); the editor draws it over
 // the window, by the button that opened it.
@@ -1182,5 +1183,121 @@ export component GalleryPicker inherits Rectangle {
     public function expand() {
         root.query = "";
         flyout.show();
+    }
+}
+
+// The ribbon button for a page's main command: a large button filled
+// with the accent. Like RibbonButton it never takes the keyboard when
+// clicked; Tab reaches it and Return or Space presses it. With `compact`
+// it is the icon and label side by side, for a narrow window.
+export component RibbonPrimaryButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    // Its tooltip, when it says more than the label.
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <bool> compact;
+    callback clicked();
+
+    property <bool> pressed: touch.pressed && root.enabled;
+    property <brush> ink: root.enabled ? FluentTheme.on-accent : FluentTheme.text-faint;
+
+    min-width: root.compact ? small.preferred-width : max(56px, big.preferred-width + 12px);
+    preferred-width: self.min-width;
+    max-width: self.min-width;
+    height: root.compact ? 28px : 64px;
+    border-radius: FluentTheme.control-radius;
+    background: !root.enabled ? FluentTheme.control : root.pressed ? FluentTheme.accent.transparentize(0.2) : touch.has-hover ? FluentTheme.accent.transparentize(0.1) : FluentTheme.accent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    face := Rectangle {
+        transform-scale: root.pressed ? Motion.press-scale : 1;
+        animate transform-scale { duration: root.pressed ? Motion.faster : Motion.fast; easing: cubic-bezier(0, 0, 0, 1); }
+
+        big := VerticalLayout {
+            visible: !root.compact;
+            padding-top: 10px;
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 4px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: root.icon;
+                    colorize: root.ink;
+                    width: 22px;
+                    height: 22px;
+                }
+            }
+
+            Text {
+                text: root.label;
+                color: root.ink;
+                font-size: TypeScale.body-compact;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+        }
+
+        small := HorizontalLayout {
+            visible: root.compact;
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 6px;
+            alignment: center;
+            Image {
+                source: root.icon;
+                colorize: root.ink;
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Text {
+                text: root.label;
+                color: root.ink;
+                font-size: TypeScale.body-compact;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+
+    if root.tip != "": Tooltip {
+        text: @markdown("\{root.tip}");
     }
 }
