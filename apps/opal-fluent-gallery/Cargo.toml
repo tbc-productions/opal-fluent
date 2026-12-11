@@ -16,6 +16,9 @@ opal-fluent.workspace = true
 png.workspace = true
 slint.workspace = true
 
+[dev-dependencies]
+i-slint-backend-testing.workspace = true
+
 [build-dependencies]
 opal-fluent.workspace = true
 slint-build.workspace = true

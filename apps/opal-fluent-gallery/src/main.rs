@@ -297,3 +297,41 @@ fn save_snapshot(ui: &GalleryWindow, path: &PathBuf) -> Result<(), Box<dyn Error
     writer.write_image_data(pixels.as_bytes())?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+    use slint::platform::PointerEventButton;
+
+    use super::*;
+
+    /// The gallery's drop-downs, driven with the pointer as a person
+    /// would. One click opens the list, whether or not the drop-down
+    /// had the keyboard; one that's off stays shut.
+    #[test]
+    fn one_click_opens_a_drop_down() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        // Tall enough that every control is in the window.
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+
+        let drop_downs: Vec<_> = ElementHandle::find_by_accessible_label(&ui, "Case")
+            .filter(|e| e.accessible_role() == Some(AccessibleRole::Combobox))
+            .collect();
+        assert_eq!(drop_downs.len(), 2);
+        let (on, off) = (&drop_downs[0], &drop_downs[1]);
+        assert_eq!(on.accessible_expanded(), Some(false));
+        on.mock_single_click(PointerEventButton::Left);
+        assert_eq!(
+            on.accessible_expanded(),
+            Some(true),
+            "opens on the first click"
+        );
+
+        off.mock_single_click(PointerEventButton::Left);
+        assert_eq!(off.accessible_expanded(), Some(false));
+    }
+}

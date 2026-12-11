@@ -503,8 +503,12 @@ export component DropDown inherits Rectangle {
         }
     }
 
+    // Under the pointer above `touch`, so it must leave presses alone:
+    // otherwise the first click only gives it the keyboard and the list
+    // opens on the second. `touch` gives it the keyboard itself.
     keys := FocusScope {
         enabled: root.enabled;
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == " " || event.text == Key.F4 || (event.text == Key.DownArrow && event.modifiers.alt) {
                 root.open-list();

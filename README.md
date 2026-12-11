@@ -10,7 +10,7 @@ Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by the Opal app
 Add the same pinned Slint release this repo uses, plus this crate as a dependency and a build dependency:
 
 ```toml
-opal-fluent = { git = "https://github.com/tbc-productions/opal-fluent.git", tag = "v0.3.0" }
+opal-fluent = { git = "https://github.com/tbc-productions/opal-fluent.git", tag = "v0.3.1" }
 ```
 
 Then pass `opal_fluent::library_paths()` to `slint_build`, import from `@opal-fluent/…`, and call `opal_fluent::install!` once for each window.
