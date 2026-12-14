@@ -715,6 +715,62 @@ export component NavPill inherits Rectangle {
     visible: root.shown;
 }
 
+// A navigation pane down the window's left that folds to an icon rail.
+// Put the list inside (NavItems, with whatever heads them) and set each
+// item's `compact` from `collapsed`; the button at the top shows and hides
+// the names, and `toggle-text` says what it does ("Hide sidebar"). The app
+// keeps the choice and decides when a narrow window folds it. Its width
+// changes smoothly, at once when motion is reduced; what's inside switches
+// straight away, so nothing waits for it.
+export component NavPane inherits Rectangle {
+    in property <bool> collapsed;
+    in property <length> open-width: 220px;
+    in property <length> collapsed-width: 52px;
+    in property <string> toggle-text;
+    // Off where there's nothing to fold, such as a pane with icons only.
+    in property <bool> toggle-shown: true;
+    callback toggled();
+
+    width: root.collapsed ? root.collapsed-width : root.open-width;
+    animate width { duration: Motion.travel; easing: cubic-bezier(0, 0, 0, 1); }
+    background: FluentTheme.strip;
+    clip: true;
+
+    // Its edge with the page.
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: FluentTheme.divider;
+    }
+
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 10px;
+        padding-left: 6px;
+        padding-right: 7px;
+        spacing: 0;
+
+        // The button's icon lines up with the items' icons below it, open
+        // or folded.
+        if root.toggle-shown: HorizontalLayout {
+            height: 40px;
+            padding-left: root.collapsed ? 0 : 6px;
+            padding-bottom: 4px;
+            alignment: root.collapsed ? center : start;
+            IconButton {
+                icon: FluentIcons.panel-left;
+                text: root.toggle-text;
+                icon-size: 20px;
+                clicked => {
+                    root.toggled();
+                }
+            }
+        }
+
+        @children
+    }
+}
+
 // A thin upright line between groups of toolbar buttons.
 export component ToolbarSeparator inherits Rectangle {
     width: 9px;

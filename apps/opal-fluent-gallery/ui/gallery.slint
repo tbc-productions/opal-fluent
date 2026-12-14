@@ -5,7 +5,7 @@
 import { Button, Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, NavItem, NavPane, NavPill, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker } from "@opal-fluent/colour-picker.slint";
@@ -105,6 +105,8 @@ export component GalleryWindow inherits Window {
     ];
     property <[length]> widths: [0px, 180px, 80px];
     property <int> style: 1;
+    property <bool> pane-collapsed;
+    property <int> place;
     property <[GalleryItem]> styles: [
         { name: "Normal", colour: FluentTheme.text },
         { name: "Title", colour: FluentTheme.text, bold: true },
@@ -569,6 +571,53 @@ export component GalleryWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 RibbonPrimaryButton { icon: FluentIcons.ok; label: "Publish"; compact: true; }
+                            }
+                        }
+                    }
+
+                    Card {
+                        title: "Navigation pane";
+                        Rectangle {
+                            height: 260px;
+                            border-radius: FluentTheme.radius;
+                            border-width: 1px;
+                            border-color: FluentTheme.divider;
+                            clip: true;
+                            HorizontalLayout {
+                                pane := NavPane {
+                                    collapsed: root.pane-collapsed;
+                                    toggle-text: root.pane-collapsed ? "Show sidebar" : "Hide sidebar";
+                                    toggled => {
+                                        root.pane-collapsed = !root.pane-collapsed;
+                                    }
+                                    Rectangle {
+                                        height: 3 * 38px;
+                                        VerticalLayout {
+                                            spacing: 2px;
+                                            alignment: start;
+                                            for name[i] in [root.long ? "A place with a name far too long for the pane" : "Home", "Pictures", "Shared"]: NavItem {
+                                                height: 36px;
+                                                icon: [FluentIcons.calendar, FluentIcons.eye, FluentIcons.lock][i];
+                                                text: name;
+                                                tint: FluentTheme.text;
+                                                compact: root.pane-collapsed;
+                                                selected: root.place == i;
+                                                clicked => {
+                                                    root.place = i;
+                                                }
+                                            }
+                                        }
+                                        NavPill {
+                                            x: 0;
+                                            item-y: root.place * 38px;
+                                            item-height: 36px;
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
+                                }
+                                Rectangle {
+                                    background: FluentTheme.gap;
+                                }
                             }
                         }
                     }
