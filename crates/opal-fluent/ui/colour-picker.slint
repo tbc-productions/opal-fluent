@@ -1,12 +1,20 @@
 // The colour picker, used wherever a colour is chosen: a wide swatch
-// filled with the colour and showing it as #rrggbb, with a picker button
-// at its right. Either opens a flyout under it: a row of named colours
+// filled with the colour and showing it as #rrggbb, with a drop-down
+// button at its right. Either opens a flyout under it: a row of named colours
 // when the app gives some, a square of the hue's shades (saturation
 // across, brightness up), a hue bar, the colour as hex and as red, green
 // and blue, and OK and Cancel. The colour applies as it changes
 // (`changed`), so what it colours follows the drag; OK, Return or a click
 // elsewhere keeps it (`picked` on OK and Return), and Cancel or Escape
 // puts back the colour it had when the flyout opened.
+//
+// With `can-sample`, an eyedropper at the flyout's bottom left lets the
+// app pick a colour from what it shows: the flyout closes and
+// `sample-requested` runs. While the app follows the pointer it calls
+// `preview-sample(hex)`, which shows the colour in the field (without
+// applying it); a click calls `take-sample(hex)` and Escape (in the app,
+// or here as `sample-cancelled`) `cancel-sample()`, and either opens the
+// flyout again. `stop-sample()` ends it without opening the flyout.
 //
 // The square and the bar take the keyboard too: the arrow keys move
 // their marks (ten times as far with Shift).
@@ -16,7 +24,7 @@
 import { Button, LineEdit } from "std-widgets.slint";
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
-import { FocusRing, NumberField } from "widgets.slint";
+import { FocusRing, IconButton, NumberField } from "widgets.slint";
 
 // A colour read from text: `ok` is false when the text isn't a colour.
 export struct ParsedColour {
@@ -76,12 +84,72 @@ export component ColourPicker inherits Rectangle {
     // The name of the colour shown, when it is one of the swatches: the
     // field reads "name · #rrggbb".
     in property <string> name;
+    // Shows the eyedropper in the flyout, with `sample-label` as its
+    // tooltip ("Pick a colour from the thumbnail", say).
+    in property <bool> can-sample;
+    in property <string> sample-label;
+    // The app is picking a colour for this picker.
+    out property <bool> sampling;
     // The colour as it changes in the flyout, and when Cancel or Escape
     // puts back the one it opened with.
     callback changed(hex: string);
     // The colour kept, on OK or Return.
     callback picked(hex: string);
     callback picked-swatch(index: int);
+    // The eyedropper was pressed: follow the pointer, and call
+    // `preview-sample`, `take-sample` or `cancel-sample`.
+    callback sample-requested();
+    // Escape was pressed here while sampling; the sampling has ended.
+    callback sample-cancelled();
+
+    // The colour under the pointer while sampling, shown in the field.
+    property <string> sample-hex;
+    property <ParsedColour> sampled: ColourTools.parse(root.sample-hex);
+    property <bool> showing-sample: root.sampling && root.sampled.ok;
+
+    // Shows `hex` in the field while sampling, without applying it.
+    public function preview-sample(hex: string) {
+        if root.sampling {
+            root.sample-hex = hex;
+        }
+    }
+
+    // Takes `hex` as the colour being chosen and opens the flyout again,
+    // where OK or a click elsewhere keeps it and Cancel puts back the
+    // colour from before.
+    public function take-sample(hex: string) {
+        if !root.sampling {
+            return;
+        }
+        root.sampling = false;
+        let typed = ColourTools.parse(hex);
+        if typed.ok {
+            root.live = false;
+            root.take(typed.colour);
+        }
+        root.reopen();
+        if typed.ok && root.draft-hex != root.hex.to-lowercase() {
+            root.changed(root.draft-hex);
+        }
+    }
+
+    // Ends sampling and opens the flyout again, as it was.
+    public function cancel-sample() {
+        if root.sampling {
+            root.sampling = false;
+            root.reopen();
+        }
+    }
+
+    // Opens the flyout, as a click on the picker does.
+    public function open-flyout() {
+        root.open();
+    }
+
+    // Ends sampling, leaving the flyout closed and the colour as it is.
+    public function stop-sample() {
+        root.sampling = false;
+    }
 
     // The colour when the flyout opened, for Cancel and Escape.
     property <string> opened-hex;
@@ -89,9 +157,12 @@ export component ColourPicker inherits Rectangle {
     property <bool> live;
 
     property <ParsedColour> current: ColourTools.parse(root.hex);
-    property <color> colour: root.current.ok ? root.current.colour : transparent;
+    // The field's colour: the one under the pointer while sampling.
+    property <bool> has-colour: root.showing-sample || root.current.ok;
+    property <color> colour: root.showing-sample ? root.sampled.colour : root.current.ok ? root.current.colour : transparent;
+    property <string> shown-hex: root.showing-sample ? root.to-hex(root.sampled.colour) : root.hex;
     // Dark ink on light colours, light on dark.
-    property <bool> light: !root.current.ok ? !FluentTheme.dark : 0.299 * root.colour.red + 0.587 * root.colour.green + 0.114 * root.colour.blue > 150;
+    property <bool> light: !root.has-colour ? !FluentTheme.dark : 0.299 * root.colour.red + 0.587 * root.colour.green + 0.114 * root.colour.blue > 150;
 
     // The colour being chosen in the flyout: hue 0 to 360, the others 0
     // to 1.
@@ -134,6 +205,26 @@ export component ColourPicker inherits Rectangle {
         popup.show();
     }
 
+    // Opens the flyout again after sampling, keeping the colour it first
+    // opened with for Cancel.
+    function reopen() {
+        root.sample-hex = "";
+        root.live = true;
+        popup.show();
+    }
+
+    // Closes the flyout so the app can follow the pointer.
+    function start-sample() {
+        root.live = false;
+        root.sample-hex = "";
+        root.sampling = true;
+        // The keys come here, for Escape, while the app samples.
+        focus.focus();
+        root.sample-requested();
+        // Last: closing the flyout ends the handler that called this.
+        popup.close();
+    }
+
     function select() {
         root.live = false;
         popup.close();
@@ -163,7 +254,7 @@ export component ColourPicker inherits Rectangle {
     horizontal-stretch: 0;
     border-radius: FluentTheme.control-radius;
     accessible-role: button;
-    accessible-label: root.label + ": " + (root.current.ok ? root.hex : ColourTools.none-text);
+    accessible-label: root.label + ": " + (root.has-colour ? root.shown-hex : ColourTools.none-text);
     accessible-enabled: root.enabled;
     accessible-action-default => {
         root.open();
@@ -192,7 +283,7 @@ export component ColourPicker inherits Rectangle {
             width: 15px;
             height: 3px;
             border-radius: 1px;
-            background: root.current.ok ? root.colour : transparent;
+            background: root.has-colour ? root.colour : transparent;
             opacity: root.enabled ? 1 : 0.5;
         }
 
@@ -211,7 +302,7 @@ export component ColourPicker inherits Rectangle {
     // The swatch: the colour, with its hex in the middle.
     if !root.compact: Rectangle {
         border-radius: FluentTheme.control-radius;
-        background: root.current.ok ? root.colour : FluentTheme.control;
+        background: root.has-colour ? root.colour : FluentTheme.control;
         border-width: 1px;
         border-color: FluentTheme.divider;
         opacity: root.enabled ? 1 : 0.5;
@@ -222,7 +313,7 @@ export component ColourPicker inherits Rectangle {
         TextInput {
             x: 8px;
             width: parent.width - 16px - 32px;
-            text: !root.current.ok ? ColourTools.none-text : root.name != "" ? root.name + " · " + root.hex : root.hex;
+            text: !root.has-colour ? ColourTools.none-text : root.name != "" && !root.showing-sample ? root.name + " · " + root.hex : root.shown-hex;
             read-only: true;
             single-line: true;
             color: root.light ? #000000e6 : #ffffff;
@@ -251,8 +342,9 @@ export component ColourPicker inherits Rectangle {
                 animate background { duration: Motion.hover; easing: ease; }
             }
 
+            // A drop-down's chevron: the eyedropper is for sampling.
             Image {
-                source: FluentIcons.eyedropper;
+                source: FluentIcons.chevron-down;
                 colorize: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
                 width: 16px;
                 height: 16px;
@@ -276,6 +368,14 @@ export component ColourPicker inherits Rectangle {
         focus-on-click: false;
         enabled: root.enabled;
         key-pressed(event) => {
+            if root.sampling {
+                if event.text == Key.Escape {
+                    root.cancel-sample();
+                    root.sample-cancelled();
+                    return accept;
+                }
+                return reject;
+            }
             if event.text == Key.Return || event.text == " " {
                 root.open();
                 return accept;
@@ -294,7 +394,7 @@ export component ColourPicker inherits Rectangle {
         width: 280px;
         // The named colours' heading and row, when there are some.
         property <length> swatch-room: root.swatches.length > 0 ? 18px + 28px + 12px : 0px;
-        height: 12px + self.swatch-room + 160px + 10px + 16px + 12px + 32px + 8px + 32px + 12px + 32px + 12px;
+        height: 12px + self.swatch-room + 160px + 10px + 16px + 12px + 32px + 8px + 18px + 2px + 32px + 12px + 32px + 12px;
         close-policy: close-on-click-outside;
 
         Rectangle {
@@ -573,56 +673,67 @@ export component ColourPicker inherits Rectangle {
                         height: 8px;
                     }
 
+                    // Red, green and blue, each named above its field, in
+                    // three equal columns so none is cut off.
                     HorizontalLayout {
-                        height: 32px;
-                        spacing: 6px;
-                        Caption {
-                            text: ColourTools.red-label;
-                        }
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Caption {
+                                height: 18px;
+                                text: ColourTools.red-label;
+                                overflow: elide;
+                            }
 
-                        NumberField {
-                            field-width: 34px;
-                            maximum: 255;
-                            value: root.draft.red;
-                            label: ColourTools.red-label;
-                            edited(v) => {
-                                root.take(rgb(round(v), root.draft.green, root.draft.blue));
+                            NumberField {
+                                field-width: 40px;
+                                maximum: 255;
+                                value: root.draft.red;
+                                label: ColourTools.red-label;
+                                edited(v) => {
+                                    root.take(rgb(round(v), root.draft.green, root.draft.blue));
+                                }
                             }
                         }
 
-                        Rectangle {
+                        VerticalLayout {
                             horizontal-stretch: 1;
-                        }
+                            spacing: 2px;
+                            Caption {
+                                height: 18px;
+                                text: ColourTools.green-label;
+                                overflow: elide;
+                            }
 
-                        Caption {
-                            text: ColourTools.green-label;
-                        }
-
-                        NumberField {
-                            field-width: 34px;
-                            maximum: 255;
-                            value: root.draft.green;
-                            label: ColourTools.green-label;
-                            edited(v) => {
-                                root.take(rgb(root.draft.red, round(v), root.draft.blue));
+                            NumberField {
+                                field-width: 40px;
+                                maximum: 255;
+                                value: root.draft.green;
+                                label: ColourTools.green-label;
+                                edited(v) => {
+                                    root.take(rgb(root.draft.red, round(v), root.draft.blue));
+                                }
                             }
                         }
 
-                        Rectangle {
+                        VerticalLayout {
                             horizontal-stretch: 1;
-                        }
+                            spacing: 2px;
+                            Caption {
+                                height: 18px;
+                                text: ColourTools.blue-label;
+                                overflow: elide;
+                            }
 
-                        Caption {
-                            text: ColourTools.blue-label;
-                        }
-
-                        NumberField {
-                            field-width: 34px;
-                            maximum: 255;
-                            value: root.draft.blue;
-                            label: ColourTools.blue-label;
-                            edited(v) => {
-                                root.take(rgb(root.draft.red, root.draft.green, round(v)));
+                            NumberField {
+                                field-width: 40px;
+                                maximum: 255;
+                                value: root.draft.blue;
+                                label: ColourTools.blue-label;
+                                edited(v) => {
+                                    root.take(rgb(root.draft.red, root.draft.green, round(v)));
+                                }
                             }
                         }
                     }
@@ -634,6 +745,14 @@ export component ColourPicker inherits Rectangle {
                     HorizontalLayout {
                         height: 32px;
                         spacing: 8px;
+                        if root.can-sample: IconButton {
+                            icon: FluentIcons.eyedropper;
+                            text: root.sample-label;
+                            clicked => {
+                                root.start-sample();
+                            }
+                        }
+
                         if root.can-clear: Button {
                             text: ColourTools.none-text;
                             enabled: root.opened-hex != "";

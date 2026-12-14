@@ -8,7 +8,7 @@ import { FluentIcons } from "@opal-fluent/icons.slint";
 import { AnchorGrid, NavItem, NavPane, NavPill, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
-import { ColourPicker } from "@opal-fluent/colour-picker.slint";
+import { ColourPicker, ColourTools } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
@@ -69,6 +69,8 @@ export component GalleryWindow inherits Window {
     // Today, as days since 1970 (Rust sets it).
     in property <int> today: CivilDate.from-ymd(2026, 12, 6);
     property <string> name: "Sam Lee";
+    // The colour picker's eyedropper is following the pointer.
+    property <bool> sampling;
     property <[string]> names: ["Alex Morgan", "Jordan Patel", "Sam Lee", "Samira Khan", "Taylor Nguyen"];
     property <int> date: CivilDate.from-ymd(2026, 12, 6);
     property <int> cursor: CivilDate.from-ymd(2026, 12, 6);
@@ -86,6 +88,11 @@ export component GalleryWindow inherits Window {
     // Opens the gallery picker's flyout (for screenshots).
     public function expand-picker() {
         picker.expand();
+    }
+
+    // Opens the colour picker's flyout (for screenshots).
+    public function open-colour() {
+        colour-picker.open-flyout();
     }
     property <string> tags: "Travel, Recipes, Archive";
     property <float> number: 8;
@@ -291,7 +298,41 @@ export component GalleryWindow inherits Window {
                             chosen(i, name) => { root.font = i; }
                         }
                         Label { text: "Colour"; }
-                        ColourPicker { hex: root.colour; label: "Colour"; picked(h) => { root.colour = h; } }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            colour-picker := ColourPicker {
+                                hex: root.colour;
+                                label: "Colour";
+                                can-sample: true;
+                                sample-label: root.long ? "Pick a colour from the samples beside this field, or anywhere else the app allows" : "Pick a colour from the samples";
+                                changed(h) => { root.colour = h; }
+                                picked(h) => { root.colour = h; }
+                                sample-requested => { root.sampling = true; }
+                                sample-cancelled => { root.sampling = false; }
+                            }
+                            // What the eyedropper samples: point at one, click to take it,
+                            // Escape to go back.
+                            for hex in ["#c42b1c", "#f7630c", "#107c10", "#005fb8", "#8764b8"]: Rectangle {
+                                width: 24px;
+                                height: 32px;
+                                border-radius: FluentTheme.control-radius;
+                                background: ColourTools.parse(hex).colour;
+                                sample-touch := TouchArea {
+                                    mouse-cursor: root.sampling ? MouseCursor.crosshair : MouseCursor.default;
+                                    changed has-hover => {
+                                        if root.sampling && self.has-hover {
+                                            colour-picker.preview-sample(hex);
+                                        }
+                                    }
+                                    clicked => {
+                                        if root.sampling {
+                                            root.sampling = false;
+                                            colour-picker.take-sample(hex);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         FieldMessage { text: root.long ? root.long-text : "Shows with the Default theme."; }
                     }
 

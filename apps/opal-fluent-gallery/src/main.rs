@@ -1,10 +1,10 @@
 //! Every shared Fluent control on one page, for checking them by eye.
 //!
-//! `opal-fluent-gallery [--dark | --light] [--long] [--expand]
+//! `opal-fluent-gallery [--dark | --light] [--long] [--expand] [--colour]
 //! [--size WxH] [--scroll Y] [--shot FILE]`: `--long` starts with
-//! worst-case text, `--expand` opens the gallery picker's flyout,
-//! `--scroll` starts scrolled down `Y` pixels, and `--shot` saves a
-//! picture of the window and quits.
+//! worst-case text, `--expand` opens the gallery picker's flyout and
+//! `--colour` the colour picker's, `--scroll` starts scrolled down `Y`
+//! pixels, and `--shot` saves a picture of the window and quits.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -28,6 +28,7 @@ struct Args {
     scheme: Option<slint::language::ColorScheme>,
     long: bool,
     expand: bool,
+    colour: bool,
     size: Option<(f32, f32)>,
     scroll: f32,
     shot: Option<PathBuf>,
@@ -43,6 +44,7 @@ impl Args {
                 "--light" => args.scheme = Some(slint::language::ColorScheme::Light),
                 "--long" => args.long = true,
                 "--expand" => args.expand = true,
+                "--colour" => args.colour = true,
                 "--shot" => {
                     args.shot = Some(PathBuf::from(iter.next().ok_or("--shot needs a file")?));
                 }
@@ -270,6 +272,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.expand {
         ui.invoke_expand_picker();
     }
+    if args.colour {
+        ui.invoke_open_colour();
+    }
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
         if let Some(ui) = weak.upgrade()
@@ -349,5 +354,86 @@ mod tests {
 
         off.mock_single_click(PointerEventButton::Left);
         assert_eq!(off.accessible_expanded(), Some(false));
+    }
+
+    /// Clicks the window at `position`.
+    fn click(window: &slint::Window, position: slint::LogicalPosition) {
+        window.dispatch_event(slint::platform::WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    }
+
+    /// The gallery with its colour picker's flyout open and the eyedropper
+    /// pressed, and where the picker and its first sample (red) are.
+    fn sampling() -> (GalleryWindow, slint::LogicalPosition) {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+        let picker = picker(&ui, "#3f7fc8");
+        let (at, size) = (picker.absolute_position(), picker.size());
+        // Its drop-down button, at its right.
+        click(
+            ui.window(),
+            slint::LogicalPosition::new(at.x + size.width - 16.0, at.y + size.height / 2.0),
+        );
+        // The flyout opens below the picker: 358 pixels tall, with the
+        // eyedropper at its bottom left, inside 12 pixels of padding.
+        let eyedropper = slint::LogicalPosition::new(
+            at.x + 12.0 + 16.0,
+            at.y + size.height + 4.0 + 358.0 - 28.0,
+        );
+        click(ui.window(), eyedropper);
+        let red =
+            slint::LogicalPosition::new(at.x + size.width + 8.0 + 12.0, at.y + size.height / 2.0);
+        (ui, red)
+    }
+
+    /// The colour picker showing `hex`.
+    fn picker(ui: &GalleryWindow, hex: &str) -> ElementHandle {
+        ElementHandle::find_by_accessible_label(ui, &format!("Colour: {hex}"))
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .unwrap_or_else(|| panic!("a colour picker showing {hex}"))
+    }
+
+    /// The colour picker's eyedropper: the flyout closes while the app
+    /// follows the pointer, the picker shows the colour under it, and a
+    /// click takes it.
+    #[test]
+    fn the_eyedropper_takes_a_colour_from_the_app() {
+        let (ui, red) = sampling();
+        let window = ui.window();
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: red });
+        picker(&ui, "#c42b1c");
+        click(window, red);
+        // The flyout is open again; a click beside it keeps the colour.
+        click(window, slint::LogicalPosition::new(1390.0, 10.0));
+        picker(&ui, "#c42b1c");
+    }
+
+    /// Escape while sampling puts the colour back as it was.
+    #[test]
+    fn escape_stops_the_eyedropper() {
+        let (ui, red) = sampling();
+        let window = ui.window();
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: red });
+        picker(&ui, "#c42b1c");
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed {
+            text: slint::platform::Key::Escape.into(),
+        });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased {
+            text: slint::platform::Key::Escape.into(),
+        });
+        picker(&ui, "#3f7fc8");
+        // Sampling has stopped: the pointer no longer changes the colour.
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: red });
+        picker(&ui, "#3f7fc8");
     }
 }
