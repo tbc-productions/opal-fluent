@@ -3,7 +3,7 @@
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
 number, slider, tags, radio buttons, a progress bar and ring, an
-expander, a person picture, font, weight and colour fields, a combo field that completes as you type, a date field and calendar, a search field, a template field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
+expander, a person picture, font, weight and colour fields, a combo box and a compact drop-down, a combo field that completes as you type, a date field and calendar, a search field, a template field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
 gallery picker with its own flyout, menus written once as lists and drawn as Windows 11's or by Slint, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
@@ -45,6 +45,40 @@ depends on the app's language: re-export it (`export { DateTools } from
 "@opal-fluent/calendar.slint";`) and set its `format`, `spoken` and
 `month-title` callbacks and its words in each window that has a
 `DateField` or `Calendar`. Dates are days since 1 January 1970.
+
+`ComboBox` (from `@opal-fluent/fields.slint`) takes the place of
+std-widgets' `ComboBox`, with the same `model`, `current-index`,
+`current-value`, `enabled` and `selected(value)`, drawn as Fluent draws it:
+an accent line along its foot while it has the keyboard, rather than a
+focus border. Set `accessible-label` to say what it chooses.
+
+```slint
+ComboBox {
+    width: 200px;
+    model: ["Use system setting", "Light", "Dark"];
+    current-index <=> appearance;
+    accessible-label: "Appearance";
+    selected(value) => { /* the choice changed */ }
+}
+```
+
+Unlike std-widgets' combo box:
+
+- `current-value` is read only; set `current-index` to choose.
+- `current-index` -1 (or any index outside `model`) means nothing is
+  chosen and shows `placeholder-text`. A new `model` leaves
+  `current-index` as it is.
+- `selected` runs only when the choice changes, after `current-index`
+  has changed.
+- While it is closed, Up and Down change the choice, a letter chooses the
+  next choice starting with it, and the scroll wheel does nothing. Return,
+  Space, F4 or Alt+Down open the list; in it, Home, End, Page Up, Page Down
+  and letters move too, and Escape or Tab close it without choosing.
+- The list shows up to 10 rows and scrolls past that.
+- `open()` opens the list, as a click does.
+
+`DropDown` is its compact form for a ribbon row (22 px tall), with the same
+list.
 
 `ComboField` leaves matching to the app: give it a `complete` callback
 that returns a `Completed` (from `@opal-fluent/fields.slint`).

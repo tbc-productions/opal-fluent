@@ -13,7 +13,7 @@ import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
 import { SplitView } from "@opal-fluent/widgets.slint";
-import { ComboField, Completed, DropDown, SearchField, TemplateField, TemplateToken, TokenField } from "@opal-fluent/fields.slint";
+import { ComboBox, ComboField, Completed, DropDown, SearchField, TemplateField, TemplateToken, TokenField } from "@opal-fluent/fields.slint";
 import { Calendar, CivilDate, DateField } from "@opal-fluent/calendar.slint";
 import { Segmented, TickMenuButton, ToggleChip } from "@opal-fluent/choices.slint";
 import { InfoTip, NoticeBar, RunCard } from "@opal-fluent/notices.slint";
@@ -81,6 +81,13 @@ export component GalleryWindow inherits Window {
     property <bool> tick-b;
     property <bool> tick-c: true;
     property <string> search;
+    property <int> appearance: 0;
+    property <int> language: 22;
+    // How many times a combo box's choice changed (for tests).
+    out property <int> combo-changes;
+    property <[string]> languages: [
+        "Afrikaans", "Albanian", "Amharic", "Arabic", "Armenian", "Assamese", "Azerbaijani", "Basque", "Belarusian", "Bengali", "Bosnian", "Bulgarian", "Burmese", "Catalan", "Cebuano", "Chichewa", "Chinese", "Corsican", "Croatian", "Czech", "Danish", "Dutch", "English", "Esperanto", "Estonian", "Fijian", "Filipino", "Finnish", "French", "Frisian", "Galician", "Georgian", "German", "Greek", "Gujarati", "Haitian", "Hausa", "Hawaiian", "Hebrew", "Hindi", "Hmong", "Hungarian", "Icelandic", "Igbo", "Indonesian", "Irish", "Italian", "Japanese", "Javanese", "Kannada", "Kazakh", "Khmer", "Kinyarwanda", "Korean", "Kurdish", "Kyrgyz", "Lao", "Latin", "Latvian", "Lithuanian", "Luxembourgish", "Macedonian", "Malagasy", "Malay", "Malayalam", "Maltese", "Māori", "Marathi", "Mongolian", "Nepali", "Norwegian", "Odia", "Pashto", "Persian", "Polish", "Portuguese", "Punjabi", "Romanian", "Russian", "Samoan", "Serbian", "Sesotho", "Shona", "Sindhi", "Sinhala", "Slovak", "Slovenian", "Somali", "Spanish", "Sundanese", "Swahili", "Swedish", "Tajik", "Tamil", "Tatar", "Telugu", "Thai", "Tongan", "Turkish", "Turkmen", "Ukrainian", "Urdu", "Uyghur", "Uzbek", "Vietnamese", "Welsh", "Xhosa", "Yiddish", "Yoruba", "Zulu"
+    ];
     property <int> layer: 0;
     property <length> pane-width;
     property <length> layers-height;
@@ -93,6 +100,20 @@ export component GalleryWindow inherits Window {
     // Opens the colour picker's flyout (for screenshots).
     public function open-colour() {
         colour-picker.open-flyout();
+    }
+
+    // Gives the first combo box the keyboard, or opens its list or the
+    // long one (for screenshots).
+    public function show-combo(what: string) {
+        if what == "long" {
+            language-combo.focus();
+            language-combo.open();
+        } else {
+            appearance-combo.focus();
+            if what == "open" {
+                appearance-combo.open();
+            }
+        }
     }
     property <string> tags: "Travel, Recipes, Archive";
     property <[TemplateToken]> template-tokens: [
@@ -512,6 +533,42 @@ export component GalleryWindow inherits Window {
                                 border-width: 1px;
                                 border-color: FluentTheme.card-stroke;
                                 Calendar { value: root.date; today: root.today; cursor <=> root.cursor; chosen(d) => { root.date = d; } }
+                            }
+                        }
+                        Label { text: "Combo box"; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            appearance-combo := ComboBox {
+                                width: 180px;
+                                model: ["Use system setting", "Light", root.long ? "Dark, with every panel dimmed to match" : "Dark"];
+                                current-index <=> root.appearance;
+                                accessible-label: "Appearance";
+                                selected => { root.combo-changes += 1; }
+                            }
+                            language-combo := ComboBox {
+                                width: 180px;
+                                model: root.languages;
+                                current-index <=> root.language;
+                                accessible-label: "Language";
+                                selected => { root.combo-changes += 1; }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            ComboBox {
+                                width: 180px;
+                                model: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+                                current-index: -1;
+                                placeholder-text: root.long ? "Choose the day the week starts on" : "Choose a day";
+                                accessible-label: "First day";
+                            }
+                            ComboBox {
+                                width: 180px;
+                                model: ["Use system setting"];
+                                accessible-label: "Disabled";
+                                enabled: false;
                             }
                         }
                         Label { text: "Drop-down, for a ribbon row"; }

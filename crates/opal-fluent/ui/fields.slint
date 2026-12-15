@@ -1,13 +1,32 @@
 // Text fields beyond LineEdit: the box they share (FieldBox), an
 // editable combo box that completes from its choices (ComboField), a
-// search box (SearchField), a compact drop-down for a ribbon row
-// (DropDown), a box showing words and values side by side (TokenField)
+// search box (SearchField), a combo box to choose from a list (ComboBox)
+// and its compact form for a ribbon row (DropDown), a box showing words
+// and values side by side (TokenField)
 // and a template field that types like a text field and shows its
 // values as chips (TemplateField).
 
+import { ListView } from "std-widgets.slint";
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
 import { FocusRing } from "widgets.slint";
+
+// The foot of a FieldBox or ComboBox: a hairline along the bottom edge,
+// the accent 2 px high while the control has the keyboard, critical when
+// what it holds is invalid. It fills its parent; put it after the content.
+component FieldFoot inherits Rectangle {
+    in property <bool> focused;
+    in property <bool> invalid;
+
+    Rectangle {
+        x: FluentTheme.control-radius;
+        y: parent.height - self.height;
+        width: parent.width - 2 * FluentTheme.control-radius;
+        height: root.focused || root.invalid ? 2px : 1px;
+        border-radius: 1px;
+        background: root.invalid ? FluentTheme.critical : root.focused ? FluentTheme.accent : FluentTheme.divider;
+    }
+}
 
 // The box a text field draws, as Fluent's text box does: a light fill, a
 // hairline edge, and an accent line along its foot while it has the
@@ -27,14 +46,9 @@ export component FieldBox inherits Rectangle {
 
     @children
 
-    // The foot: the accent while focused, critical when invalid.
-    Rectangle {
-        x: FluentTheme.control-radius;
-        y: parent.height - self.height;
-        width: parent.width - 2 * FluentTheme.control-radius;
-        height: root.focused || root.invalid ? 2px : 1px;
-        border-radius: 1px;
-        background: root.invalid ? FluentTheme.critical : root.focused ? FluentTheme.accent : FluentTheme.divider;
+    FieldFoot {
+        focused: root.focused;
+        invalid: root.invalid;
     }
 }
 
@@ -420,11 +434,370 @@ export component SearchField inherits Rectangle {
     }
 }
 
-// A compact drop-down for a ribbon row (22 px tall, where the standard
-// ComboBox keeps to 32 px): the choice and a chevron, and a list that
-// opens under it on a click, Return, Space or Alt+Down. In the list, Up
-// and Down move, Return chooses and Escape closes. `chosen` runs with the
-// new index.
+// Finds a choice by the letter typed, for ComboBox and DropDown. Slint
+// has no loops, so it lets a layout do the looking: each choice that
+// starts with the letter asks for a height that ranks it (those after
+// `from` above those before, nearer ones higher), and a row's
+// `min-height` is the tallest its children ask for. It draws nothing.
+component ChoiceFinder {
+    in property <[string]> choices;
+    property <string> key;
+    property <int> from;
+    property <int> count: root.choices.length;
+
+    // The first of `choices` after `from` that starts with `key`, ignoring
+    // case and going round to the start, or -1 if none does.
+    public function next-starting(from: int, key: string) -> int {
+        root.key = key.to-lowercase();
+        root.from = from;
+        let rank = row.min-height / 1px;
+        root.key = "";
+        if rank > root.count {
+            return 2 * root.count - rank;
+        }
+        return rank > 0 ? root.count - rank : -1;
+    }
+
+    width: 0;
+    height: 0;
+    visible: false;
+    accessible-role: none;
+
+    row := HorizontalLayout {
+        for choice[index] in root.choices: Rectangle {
+            min-height: root.key == "" || !choice.to-lowercase().starts-with(root.key) ? 0px : (index > root.from ? 2 * root.count - index : root.count - index) * 1px;
+        }
+    }
+}
+
+// Whether a key press is a character typed to find a choice, rather than
+// a shortcut or a key that moves.
+global ChoiceKeys {
+    public pure function typed(event: KeyEvent) -> bool {
+        return event.text.character-count == 1 && event.text != " " && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt;
+    }
+}
+
+// The list a ComboBox or DropDown opens, filling its PopupWindow: the
+// choices, the current one marked with the accent pill and the
+// highlighted one filled. It takes the keyboard when it opens. Up and
+// Down move, Page Up and Page Down move a page, Home and End jump, a
+// letter moves to the next choice starting with it, Return or Space
+// chooses (`picked`), and Escape, Tab or Alt+Up close it (`dismissed`).
+// A long list scrolls, keeping the highlighted choice in view.
+component ChoiceList inherits Rectangle {
+    in property <[string]> choices;
+    in property <int> current;
+    in-out property <int> highlight;
+    in property <length> row-height;
+    in property <length> font-size;
+    // What the list chooses, for screen readers.
+    in property <string> label;
+    callback picked(index: int);
+    callback dismissed();
+    // The next choice after `from` that starts with `key`, or -1.
+    callback find(from: int, key: string) -> int;
+
+    // Keeps the highlighted choice in view, without animating.
+    function reveal() {
+        let top = max(0, root.highlight) * root.row-height;
+        if top < -list.content-y {
+            list.content-y = -top;
+        } else if top + root.row-height > -list.content-y + list.visible-height {
+            list.content-y = -(top + root.row-height - list.visible-height);
+        }
+    }
+
+    function move-to(index: int) {
+        if root.choices.length > 0 {
+            root.highlight = clamp(index, 0, root.choices.length - 1);
+            root.reveal();
+        }
+    }
+
+    background: FluentTheme.flyout;
+    border-radius: FluentTheme.radius;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: FluentTheme.card-shadow-near;
+    clip: true;
+
+    FocusScope {
+        // How many rows a page holds.
+        property <int> page: max(1, floor(list.visible-height / root.row-height));
+
+        init => {
+            self.focus();
+            // Opens with the current choice a few rows down, so those
+            // before it show too.
+            list.content-y = -clamp((root.highlight - 3) * root.row-height, 0px, max(0px, root.choices.length * root.row-height - list.visible-height));
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Tab || (event.text == Key.UpArrow && event.modifiers.alt) {
+                root.dismissed();
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.move-to(root.highlight + 1);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.move-to(root.highlight - 1);
+                return accept;
+            }
+            if event.text == Key.PageDown {
+                root.move-to(root.highlight + self.page);
+                return accept;
+            }
+            if event.text == Key.PageUp {
+                root.move-to(root.highlight - self.page);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.move-to(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.move-to(root.choices.length - 1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                root.picked(root.highlight);
+                return accept;
+            }
+            if ChoiceKeys.typed(event) {
+                let found = root.find(root.highlight, event.text);
+                if found >= 0 {
+                    root.move-to(found);
+                    return accept;
+                }
+            }
+            reject
+        }
+
+        list := ListView {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            accessible-label: root.label;
+
+            for choice[index] in root.choices: Rectangle {
+                height: root.row-height;
+                accessible-role: list-item;
+                accessible-label: choice;
+                accessible-item-selected: index == root.current;
+
+                Rectangle {
+                    y: 1px;
+                    height: parent.height - 2px;
+                    border-radius: FluentTheme.control-radius;
+                    background: index == root.highlight ? FluentTheme.selected : pick-touch.has-hover ? FluentTheme.tab-hover : transparent;
+
+                    // The current choice is marked, as Fluent marks it.
+                    if index == root.current: Rectangle {
+                        x: 0;
+                        width: 3px;
+                        height: 16px;
+                        border-radius: 1.5px;
+                        background: FluentTheme.accent;
+                    }
+
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: choice;
+                        color: FluentTheme.text;
+                        font-size: root.font-size;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                }
+
+                pick-touch := TouchArea {
+                    clicked => {
+                        root.picked(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A combo box, as Fluent's (non-editable) ComboBox: the choice and a
+// chevron in a 32 px box, and a list that opens under it on a click,
+// Return, Space, F4 or Alt+Down. While it is closed, Up and Down change
+// the choice directly and a letter chooses the next choice starting with
+// it. A drop-in for Slint's std-widgets ComboBox, drawn as Fluent draws
+// it: an accent foot while it has the keyboard, not a focus ring.
+// `current-index` -1 (or any index outside `model`) means nothing is
+// chosen, and shows `placeholder-text`. `selected` runs only when the
+// choice changes; set `accessible-label` to say what it chooses.
+export component ComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+    in property <bool> enabled: true;
+    // Shown faintly while nothing is chosen.
+    in property <string> placeholder-text;
+    out property <bool> has-focus: keys.has-focus || root.list-open;
+    callback selected(value: string);
+
+    // Whether the list shows, however it closed: by a choice, a key or
+    // a click beside it.
+    property <bool> list-open: popup.is-open;
+    property <int> highlight;
+    property <length> row-height: 32px;
+    property <bool> chosen: root.current-index >= 0 && root.current-index < root.model.length;
+
+    // Opens the list, as a click does.
+    public function open() {
+        if root.enabled && root.model.length > 0 {
+            root.highlight = root.chosen ? root.current-index : -1;
+            popup.show();
+        }
+    }
+
+    // Makes `index` the choice, if it is one and isn't already.
+    function choose(index: int) {
+        if index >= 0 && index < root.model.length && index != root.current-index {
+            root.current-index = index;
+            root.selected(root.model[index]);
+        }
+    }
+
+    function pick(index: int) {
+        popup.close();
+        keys.focus();
+        root.choose(index);
+    }
+
+    height: 32px;
+    min-width: 64px;
+    preferred-width: 160px;
+    horizontal-stretch: 1;
+    border-radius: FluentTheme.control-radius;
+    background: !root.enabled || touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+    animate background { duration: Motion.hover; easing: ease; }
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: combobox;
+    accessible-value: root.current-value;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.list-open;
+    accessible-action-expand => {
+        root.open();
+    }
+    forward-focus: keys;
+
+    Text {
+        x: 11px;
+        width: max(0, parent.width - 11px - 36px);
+        text: root.chosen ? root.current-value : root.placeholder-text;
+        color: !root.enabled || !root.chosen ? FluentTheme.text-faint : touch.pressed ? FluentTheme.text-muted : FluentTheme.text;
+        font-size: TypeScale.body;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    Image {
+        x: parent.width - 12px - 12px;
+        width: 12px;
+        height: 12px;
+        source: FluentIcons.chevron-down;
+        colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+        accessible-role: none;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            keys.focus();
+            root.open();
+        }
+    }
+
+    // Under the pointer above `touch`, so it must leave presses alone:
+    // otherwise the first click only gives it the keyboard and the list
+    // opens on the second. `touch` gives it the keyboard itself.
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.F4 || (event.text == Key.DownArrow && event.modifiers.alt) {
+                root.open();
+                return accept;
+            }
+            if event.modifiers.alt || event.modifiers.control || event.modifiers.meta {
+                return reject;
+            }
+            if event.text == Key.DownArrow {
+                root.choose(root.chosen ? root.current-index + 1 : 0);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.choose(root.chosen ? root.current-index - 1 : 0);
+                return accept;
+            }
+            if ChoiceKeys.typed(event) {
+                let found = finder.next-starting(root.chosen ? root.current-index : -1, event.text);
+                if found >= 0 {
+                    root.choose(found);
+                    return accept;
+                }
+            }
+            reject
+        }
+    }
+
+    finder := ChoiceFinder {
+        choices: root.model;
+    }
+
+    // The accent foot while it has the keyboard (or its list does).
+    FieldFoot {
+        focused: root.enabled && root.has-focus;
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: root.width;
+        // Ten rows at most; a longer list scrolls.
+        height: min(10, root.model.length) * root.row-height + 8px;
+        close-policy: close-on-click-outside;
+
+        ChoiceList {
+            choices: root.model;
+            current: root.current-index;
+            highlight <=> root.highlight;
+            row-height: root.row-height;
+            font-size: TypeScale.body;
+            label: root.accessible-label;
+            picked(index) => {
+                root.pick(index);
+            }
+            find(from, key) => {
+                finder.next-starting(from, key)
+            }
+            dismissed => {
+                popup.close();
+                keys.focus();
+            }
+        }
+    }
+}
+
+// A compact drop-down for a ribbon row (22 px tall, where ComboBox keeps
+// to 32 px): the choice and a chevron, and a list that opens under it on
+// a click, Return, Space, F4 or Alt+Down. The list works as ComboBox's
+// does. `chosen` runs with the new index.
 export component DropDown inherits Rectangle {
     in property <[string]> choices;
     in property <int> current;
@@ -517,86 +890,34 @@ export component DropDown inherits Rectangle {
         shown: keys.has-focus;
     }
 
+    finder := ChoiceFinder {
+        choices: root.choices;
+    }
+
     popup := PopupWindow {
         x: 0;
         y: root.height + 2px;
         width: max(root.width, 160px);
-        height: root.choices.length * root.row-height + 10px;
+        // Ten rows at most; a longer list scrolls.
+        height: min(10, root.choices.length) * root.row-height + 10px;
         close-policy: close-on-click-outside;
 
-        Rectangle {
-            background: FluentTheme.flyout;
-            border-radius: FluentTheme.radius;
-            border-width: 1px;
-            border-color: FluentTheme.card-stroke;
-            drop-shadow-blur: 16px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: FluentTheme.card-shadow-near;
-            accessible-role: list;
-            accessible-label: root.label;
-
-            FocusScope {
-                init => {
-                    self.focus();
-                }
-                key-pressed(event) => {
-                    if event.text == Key.Escape || event.text == Key.Tab {
-                        popup.close();
-                        keys.focus();
-                        return accept;
-                    }
-                    if event.text == Key.DownArrow {
-                        root.highlight = min(root.highlight + 1, root.choices.length - 1);
-                        return accept;
-                    }
-                    if event.text == Key.UpArrow {
-                        root.highlight = max(root.highlight - 1, 0);
-                        return accept;
-                    }
-                    if event.text == Key.Return || event.text == " " {
-                        root.pick(root.highlight);
-                        return accept;
-                    }
-                    reject
-                }
-
-                for choice[index] in root.choices: Rectangle {
-                    x: 4px;
-                    y: 5px + index * root.row-height;
-                    width: parent.width - 8px;
-                    height: root.row-height - 2px;
-                    border-radius: FluentTheme.control-radius;
-                    background: index == root.highlight ? FluentTheme.selected : pick-touch.has-hover ? FluentTheme.tab-hover : transparent;
-                    accessible-role: list-item;
-                    accessible-label: choice;
-                    accessible-item-selected: index == root.current;
-
-                    if index == root.current: Rectangle {
-                        x: 0;
-                        y: (parent.height - self.height) / 2;
-                        width: 3px;
-                        height: 16px;
-                        border-radius: 1.5px;
-                        background: FluentTheme.accent;
-                    }
-
-                    Text {
-                        x: 10px;
-                        width: parent.width - 20px;
-                        text: choice;
-                        color: FluentTheme.text;
-                        font-size: TypeScale.body-compact;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        accessible-role: none;
-                    }
-
-                    pick-touch := TouchArea {
-                        clicked => {
-                            root.pick(index);
-                        }
-                    }
-                }
+        ChoiceList {
+            choices: root.choices;
+            current: root.current;
+            highlight <=> root.highlight;
+            row-height: root.row-height;
+            font-size: TypeScale.body-compact;
+            label: root.label;
+            picked(index) => {
+                root.pick(index);
+            }
+            find(from, key) => {
+                finder.next-starting(from, key)
+            }
+            dismissed => {
+                popup.close();
+                keys.focus();
             }
         }
     }

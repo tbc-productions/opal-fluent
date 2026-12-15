@@ -1,10 +1,12 @@
 //! Every shared Fluent control on one page, for checking them by eye.
 //!
 //! `opal-fluent-gallery [--dark | --light] [--long] [--expand] [--colour]
-//! [--size WxH] [--scroll Y] [--shot FILE]`: `--long` starts with
-//! worst-case text, `--expand` opens the gallery picker's flyout and
-//! `--colour` the colour picker's, `--scroll` starts scrolled down `Y`
-//! pixels, and `--shot` saves a picture of the window and quits.
+//! [--combo focus|open|long] [--size WxH] [--scroll Y] [--shot FILE]`:
+//! `--long` starts with worst-case text, `--expand` opens the gallery
+//! picker's flyout and `--colour` the colour picker's, `--combo` gives the
+//! first combo box the keyboard or opens its list or the long one,
+//! `--scroll` starts scrolled down `Y` pixels, and `--shot` saves a
+//! picture of the window and quits.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -29,6 +31,7 @@ struct Args {
     long: bool,
     expand: bool,
     colour: bool,
+    combo: Option<String>,
     size: Option<(f32, f32)>,
     scroll: f32,
     shot: Option<PathBuf>,
@@ -45,6 +48,9 @@ impl Args {
                 "--long" => args.long = true,
                 "--expand" => args.expand = true,
                 "--colour" => args.colour = true,
+                "--combo" => {
+                    args.combo = Some(iter.next().ok_or("--combo needs focus, open or long")?);
+                }
                 "--shot" => {
                     args.shot = Some(PathBuf::from(iter.next().ok_or("--shot needs a file")?));
                 }
@@ -276,6 +282,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.colour {
         ui.invoke_open_colour();
     }
+    if let Some(combo) = &args.combo {
+        ui.invoke_show_combo(combo.into());
+    }
     let weak = ui.as_weak();
     slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
         if let Some(ui) = weak.upgrade()
@@ -436,6 +445,134 @@ mod tests {
         // Sampling has stopped: the pointer no longer changes the colour.
         window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: red });
         picker(&ui, "#3f7fc8");
+    }
+
+    /// Presses and lets go of `key` (a character or a `Key`) in the window.
+    fn press(window: &slint::Window, key: impl Into<slint::SharedString>) {
+        let text = key.into();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    }
+
+    /// The gallery, tall enough that every control is in the window, and
+    /// the combo box screen readers know as `label`.
+    fn combo_box(label: &str) -> (GalleryWindow, ElementHandle) {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+        let combo = ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Combobox))
+            .unwrap_or_else(|| panic!("the {label} combo box"));
+        (ui, combo)
+    }
+
+    fn value(combo: &ElementHandle) -> String {
+        combo.accessible_value().unwrap_or_default().to_string()
+    }
+
+    /// While a combo box is closed, Up and Down change its choice and a
+    /// letter chooses the next choice starting with it; `selected` runs
+    /// only when the choice changes.
+    #[test]
+    fn a_closed_combo_box_chooses_with_keys() {
+        let (ui, combo) = combo_box("Appearance");
+        let window = ui.window();
+        assert_eq!(value(&combo), "Use system setting");
+        // A click opens the list and Escape closes it, leaving the
+        // keyboard with the combo box.
+        combo.mock_single_click(PointerEventButton::Left);
+        assert_eq!(combo.accessible_expanded(), Some(true));
+        press(window, slint::platform::Key::Escape);
+        assert_eq!(combo.accessible_expanded(), Some(false));
+        assert_eq!(ui.get_combo_changes(), 0, "closing chooses nothing");
+
+        press(window, slint::platform::Key::DownArrow);
+        assert_eq!(value(&combo), "Light");
+        press(window, slint::platform::Key::DownArrow);
+        assert_eq!(value(&combo), "Dark");
+        assert_eq!(ui.get_combo_changes(), 2);
+        press(window, slint::platform::Key::DownArrow);
+        assert_eq!(value(&combo), "Dark", "stays on the last choice");
+        assert_eq!(ui.get_combo_changes(), 2, "no change, no selected");
+        press(window, slint::platform::Key::UpArrow);
+        assert_eq!(value(&combo), "Light");
+        assert_eq!(ui.get_combo_changes(), 3);
+        press(window, "u");
+        assert_eq!(value(&combo), "Use system setting");
+        assert_eq!(ui.get_combo_changes(), 4);
+        press(window, "U");
+        assert_eq!(ui.get_combo_changes(), 4, "the same choice again");
+        press(window, "x");
+        assert_eq!(value(&combo), "Use system setting", "nothing starts with x");
+        assert_eq!(
+            combo.accessible_expanded(),
+            Some(false),
+            "arrows and letters leave it closed"
+        );
+
+        // Choosing the current choice from the list changes nothing.
+        press(window, slint::platform::Key::Return);
+        assert_eq!(combo.accessible_expanded(), Some(true));
+        press(window, slint::platform::Key::Return);
+        assert_eq!(combo.accessible_expanded(), Some(false));
+        assert_eq!(ui.get_combo_changes(), 4);
+    }
+
+    /// A long list: End and Home jump, letters go to the next choice
+    /// starting with them, round to the start, and Return chooses.
+    #[test]
+    fn a_long_combo_box_list_moves_with_keys() {
+        let (ui, combo) = combo_box("Language");
+        let window = ui.window();
+        assert_eq!(value(&combo), "English");
+        // A screen reader's expand action opens the list, with the
+        // keyboard in it.
+        combo.invoke_accessible_expand_action();
+        assert_eq!(combo.accessible_expanded(), Some(true));
+        press(window, slint::platform::Key::End);
+        press(window, slint::platform::Key::Return);
+        assert_eq!(value(&combo), "Zulu");
+        assert_eq!(ui.get_combo_changes(), 1);
+
+        press(window, slint::platform::Key::F4);
+        press(window, slint::platform::Key::Home);
+        press(window, "w");
+        press(window, slint::platform::Key::Return);
+        assert_eq!(value(&combo), "Welsh");
+
+        // Two presses of a letter move on to the second choice with it,
+        // and from the last one round to the first.
+        press(window, " ");
+        press(window, "y");
+        press(window, "y");
+        press(window, "y");
+        press(window, slint::platform::Key::Return);
+        assert_eq!(value(&combo), "Yiddish");
+        assert_eq!(ui.get_combo_changes(), 3);
+    }
+
+    /// A combo box that's off doesn't open, and one with nothing chosen
+    /// shows its placeholder until a choice is made.
+    #[test]
+    fn combo_box_placeholder_and_disabled() {
+        let (ui, off) = combo_box("Disabled");
+        off.mock_single_click(PointerEventButton::Left);
+        assert_eq!(off.accessible_expanded(), Some(false));
+        let day = ElementHandle::find_by_accessible_label(&ui, "First day")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Combobox))
+            .expect("the First day combo box");
+        assert_eq!(value(&day), "");
+        assert_eq!(
+            day.accessible_placeholder_text().as_deref(),
+            Some("Choose a day")
+        );
+        day.mock_single_click(PointerEventButton::Left);
+        press(ui.window(), slint::platform::Key::DownArrow);
+        press(ui.window(), slint::platform::Key::Return);
+        assert_eq!(value(&day), "Sunday");
     }
 
     /// The template field's value, as screen readers hear it.
