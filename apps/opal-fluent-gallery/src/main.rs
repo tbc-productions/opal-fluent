@@ -20,9 +20,10 @@ mod generated {
 }
 
 use generated::{
-    ColourTools, Completed, DateTools, FontTools, GalleryItem, GalleryTools, GalleryWindow,
-    HelpTips, InfoBarText, MenuChoice, Menus, Motion, Palette, ParsedColour, ReorderItem, TagTools,
-    TemplateEdit, TemplateLine, TemplateTools, TimeFields, ToggleText, TokenPart,
+    ColourTools, ComboTools, Completed, DateTools, FieldEdit, FieldRun, FieldTextTools,
+    GalleryItem, GalleryTools, GalleryWindow, HelpTips, InfoBarText, MenuChoice, Menus, Motion,
+    Palette, ParsedColour, ReorderItem, TagTools, TemplateEdit, TemplateLine, TemplateToken,
+    TemplateTools, TimeFields, ToggleText, TokenPart,
 };
 
 #[derive(Default)]
@@ -229,6 +230,7 @@ fn install_dates(ui: &GalleryWindow) {
     tools.set_previous_month("Previous month".into());
     tools.set_next_month("Next month".into());
     tools.set_calendar("Calendar".into());
+    tools.set_clear("Clear date".into());
 }
 
 /// Completes a name from the sample names, keeping what was typed.
@@ -253,6 +255,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         ui.global::<Palette<'_>>().set_color_scheme(scheme);
     }
     ui.set_long(args.long);
+    if args.long {
+        ui.set_letter(
+            "Dear {name}, thank you for coming along on {date}. We loved having you, and the photos from {date} are ready whenever you are. With love from all of us, see you again soon, {name}!".into(),
+        );
+    }
     show_layers(&ui);
     install_dates(&ui);
     ui.on_complete(|typed| {
@@ -603,5 +610,173 @@ mod tests {
         assert_eq!(template(&ui), "{date} {title} {author}");
         add.invoke_accessible_default_action();
         assert_eq!(template(&ui), "{date} {title} {author}{author}");
+    }
+
+    /// The gallery with the Letter field text box holding `letter`, the
+    /// cursor at its end.
+    fn letter(letter: &str) -> (GalleryWindow, ElementHandle) {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+        ui.set_letter(letter.into());
+        settle();
+        let field = ElementHandle::find_by_accessible_label(&ui, "Letter")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+            .expect("the Letter text");
+        settle();
+        field.mock_single_click(PointerEventButton::Left);
+        press(ui.window(), slint::platform::Key::End);
+        settle();
+        (ui, field)
+    }
+
+    /// Presses `key` while `held` is down.
+    fn with(window: &slint::Window, held: slint::platform::Key, key: &str) {
+        let held = slint::SharedString::from(held);
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: held.clone() });
+        press(window, key);
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: held });
+    }
+
+    /// Types `text` a character at a time.
+    fn type_in(window: &slint::Window, text: &str) {
+        for c in text.chars() {
+            press(window, c.to_string());
+        }
+    }
+
+    /// Lets the field text box's pending typing happen.
+    fn settle() {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
+    }
+
+    fn heard(field: &ElementHandle) -> String {
+        field.accessible_value().unwrap_or_default().to_string()
+    }
+
+    /// A pill in the text is one piece: Backspace and Delete take it out
+    /// whole, the arrows step over it, and Undo puts it back.
+    #[test]
+    fn a_pill_in_the_text_is_one_piece() {
+        use slint::platform::Key;
+        let (ui, field) = letter("Hi {name}");
+        assert_eq!(heard(&field), "Hi Name");
+        press(ui.window(), Key::Backspace);
+        settle();
+        assert_eq!(ui.get_letter(), "Hi ");
+        with(ui.window(), Key::Control, "z");
+        settle();
+        assert_eq!(ui.get_letter(), "Hi {name}");
+
+        press(ui.window(), Key::End);
+        press(ui.window(), Key::LeftArrow);
+        type_in(ui.window(), "X");
+        settle();
+        assert_eq!(ui.get_letter(), "Hi X{name}");
+        press(ui.window(), Key::Delete);
+        settle();
+        assert_eq!(ui.get_letter(), "Hi X");
+    }
+
+    /// A code typed or pasted in becomes a pill; copying puts pills on
+    /// the clipboard as codes. Undo takes a typed code's pill back to
+    /// the code, and goes on from there.
+    #[test]
+    fn codes_become_pills() {
+        use slint::platform::Key;
+        let (ui, field) = letter("Dear ");
+        type_in(ui.window(), "{name}");
+        settle();
+        assert_eq!(ui.get_letter(), "Dear {name}");
+        assert_eq!(heard(&field), "Dear Name");
+        with(ui.window(), Key::Control, "z");
+        settle();
+        assert_eq!(heard(&field), "Dear {name}", "back to the code");
+        with(ui.window(), Key::Control, "y");
+        settle();
+        assert_eq!(heard(&field), "Dear Name", "and the pill again");
+        with(ui.window(), Key::Control, "z");
+        with(ui.window(), Key::Control, "z");
+        settle();
+        assert_eq!(ui.get_letter(), "Dear ", "then the typing");
+        type_in(ui.window(), "{name}");
+        settle();
+
+        with(ui.window(), Key::Control, "a");
+        with(ui.window(), Key::Control, "c");
+        press(ui.window(), Key::RightArrow);
+        // ⌘V, still held while the paste goes in.
+        let control = slint::SharedString::from(Key::Control);
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                text: control.clone(),
+            });
+        press(ui.window(), "v");
+        settle();
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: control });
+        assert_eq!(ui.get_letter(), "Dear {name}Dear {name}");
+        assert_eq!(heard(&field), "Dear NameDear Name");
+    }
+
+    /// A click on a pill in the text selects it, so typing replaces it.
+    #[test]
+    fn a_click_selects_a_pill() {
+        let (ui, _) = letter("Hi {name}!");
+        let pill = ElementHandle::find_by_element_id(&ui, "InlinePill::pill")
+            .next()
+            .expect("the pill");
+        pill.mock_single_click(PointerEventButton::Left);
+        type_in(ui.window(), "you");
+        settle();
+        assert_eq!(ui.get_letter(), "Hi you!");
+    }
+
+    /// A pill under a box that hasn't had the cursor puts its field at
+    /// the end, after a space.
+    #[test]
+    fn a_pill_goes_at_the_end_at_first() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+        let date = ElementHandle::find_by_accessible_label(&ui, "Date")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .expect("the Date pill");
+        date.invoke_accessible_default_action();
+        settle();
+        assert_eq!(ui.get_letter(), "Dear {name},\nSent {date} {date}");
+    }
+
+    /// A point in the text box finds the place between characters
+    /// nearest it, and beside a pill rather than inside it: where a
+    /// dragged field goes.
+    #[test]
+    fn a_point_finds_its_place_in_the_text() {
+        let (ui, _) = letter("Ab\nCd {name}");
+        // Left of everything: the start. Far right of the first line: its
+        // end, before the line break. Below everything: the end.
+        assert_eq!(ui.invoke_letter_offset_at(0.0, 8.0), 0);
+        assert_eq!(ui.invoke_letter_offset_at(600.0, 12.0), 2);
+        let end = ui.invoke_letter_offset_at(600.0, 60.0);
+        let pill = ElementHandle::find_by_element_id(&ui, "InlinePill::pill")
+            .next()
+            .expect("the pill");
+        let (place, size) = (pill.absolute_position(), pill.size());
+        let field = ElementHandle::find_by_element_id(&ui, "GalleryWindow::letter-box")
+            .next()
+            .expect("the letter box")
+            .absolute_position();
+        let y = place.y - field.y + size.height / 2.0;
+        // On the pill's left part: before it; on its right part: after it.
+        let before = ui.invoke_letter_offset_at(place.x - field.x + 4.0, y);
+        let after = ui.invoke_letter_offset_at(place.x - field.x + size.width - 4.0, y);
+        assert_eq!(before, 6, "before the pill");
+        assert_eq!(after, end, "after the pill, the end");
     }
 }

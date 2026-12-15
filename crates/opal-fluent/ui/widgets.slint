@@ -615,6 +615,9 @@ export component NavItem inherits Rectangle {
     // own); the selected item's icon takes the accent.
     in property <brush> tint: FluentTheme.text-muted;
     in property <length> icon-size: 20px;
+    // How far it sits in from the list's edge: a sub-page under the item
+    // above it.
+    in property <length> indent;
     // Whether the item takes keyboard focus itself. Off where the list is
     // one tab stop moved through with the arrow keys (Settings).
     in property <bool> focusable: true;
@@ -649,7 +652,7 @@ export component NavItem inherits Rectangle {
         }
 
         if !root.compact: HorizontalLayout {
-            padding-left: 12px;
+            padding-left: 12px + root.indent;
             padding-right: 8px;
             spacing: 10px;
             Image {
@@ -695,6 +698,108 @@ export component NavItem inherits Rectangle {
 
     if root.compact: Tooltip {
         text: @markdown("\{root.text}");
+    }
+}
+
+// One choice in a SelectorBar.
+component SelectorItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    // The arrow keys: -1 for the one before, 1 for the one after.
+    callback step(int);
+
+    property <bool> pressed: touch.pressed;
+
+    height: 36px;
+    min-width: words.preferred-width + 20px;
+    border-radius: FluentTheme.control-radius;
+    background: root.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : transparent;
+    animate background { duration: Motion.hover; easing: ease; }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    words := Text {
+        text: root.text;
+        color: root.selected || touch.has-hover ? FluentTheme.text : FluentTheme.text-muted;
+        font-size: TypeScale.body;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+    }
+
+    // The accent pill under the chosen one.
+    Rectangle {
+        y: parent.height - 5px;
+        width: 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: FluentTheme.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Motion.fade; easing: ease; }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.step(1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+    }
+}
+
+// A row of words that chooses what a view shows (Fluent's SelectorBar):
+// the chosen one bold with a short accent pill under it. Arrow keys move
+// the choice.
+export component SelectorBar inherits Rectangle {
+    in property <[string]> items;
+    in property <int> current;
+    in property <string> label;
+    callback chosen(int);
+
+    height: 36px;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        for item[n] in root.items: SelectorItem {
+            text: item;
+            selected: n == root.current;
+            clicked => {
+                root.chosen(n);
+            }
+            step(by) => {
+                if n + by >= 0 && n + by < root.items.length {
+                    root.chosen(n + by);
+                }
+            }
+        }
     }
 }
 
@@ -824,6 +929,7 @@ export component EmptyState inherits Rectangle {
         content-width: self.width;
         content-height: max(self.height, column.preferred-height + 32px);
         interactive: self.content-height > self.height;
+        mouse-drag-pan-enabled: false;
 
         column := VerticalLayout {
             width: min(root.width - 32px, root.content-width);
@@ -1699,6 +1805,9 @@ export component DialogFrame inherits Rectangle {
     in property <bool> dismiss-on-scrim: true;
     callback dismissed();
     callback accepted();
+    // A key the dialog itself doesn't use (anything but Escape and
+    // Return), for a dialog's own shortcuts; `reject` lets it go on.
+    callback other-key(event: KeyEvent) -> EventResult;
 
     // Set as soon as the dialog exists, so the entrance runs once.
     property <bool> entered;
@@ -1733,7 +1842,7 @@ export component DialogFrame inherits Rectangle {
                 root.accepted();
                 return accept;
             }
-            reject
+            root.other-key(event)
         }
 
         TouchArea {
@@ -1809,12 +1918,17 @@ export component DialogFrame inherits Rectangle {
                 }
             }
 
-            // Taller than the window allows: the content scrolls.
+            // The content fills the card: what can shrink (a scrolling
+            // body) shrinks first, so the title and the buttons stay in
+            // view. Only when even that isn't enough does the whole
+            // content scroll, by the wheel or touch; a mouse drag is left
+            // to what it lands on, such as text being selected.
             Flickable {
                 content-height: column.height;
                 interactive: column.height > self.height;
+                mouse-drag-pan-enabled: false;
                 column := VerticalLayout {
-                    height: max(card.height, self.preferred-height);
+                    height: max(card.height, self.min-height);
                     @children
                 }
             }
@@ -1929,6 +2043,8 @@ export component Flyout inherits Rectangle {
             Flickable {
                 content-height: column.height;
                 interactive: column.height > self.height;
+                // A drag selects text rather than scrolling.
+                mouse-drag-pan-enabled: false;
                 column := VerticalLayout {
                     height: max(card.height, self.preferred-height);
                     @children

@@ -916,9 +916,11 @@ export component ChoiceMenuBar {
 
     choose := Choosable { }
 
-    // Waits before opening or closing a submenu under a resting pointer.
+    // Waits before opening or closing a submenu under a resting pointer:
+    // briefly to open one, a little longer to swap an open one, so the
+    // pointer can cross another row on its way into it.
     rest := Timer {
-        interval: 400ms;
+        interval: root.sub >= 0 ? 250ms : 100ms;
         running: false;
         triggered => {
             self.running = false;
@@ -936,7 +938,7 @@ export component ChoiceMenuBar {
 
     // The same, for a submenu's own submenus.
     sub-rest := Timer {
-        interval: 400ms;
+        interval: root.deep >= 0 ? 250ms : 100ms;
         running: false;
         triggered => {
             self.running = false;
@@ -1571,9 +1573,11 @@ export component ChoiceMenu inherits ContextMenuArea {
 
     choose := Choosable { }
 
-    // Waits before opening or closing a submenu under a resting pointer.
+    // Waits before opening or closing a submenu under a resting pointer:
+    // briefly to open one, a little longer to swap an open one, so the
+    // pointer can cross another row on its way into it.
     rest := Timer {
-        interval: 400ms;
+        interval: root.sub >= 0 ? 250ms : 100ms;
         running: false;
         triggered => {
             self.running = false;

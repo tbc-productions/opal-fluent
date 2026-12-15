@@ -3,7 +3,7 @@
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
 number, slider, tags, radio buttons, a progress bar and ring, an
-expander, a person picture, font, weight and colour fields, a combo box and a compact drop-down, a combo field that completes as you type, a date field and calendar, a search field, a template field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
+expander, a person picture, an editable combo box, a text box with field pills, font, weight and colour fields, a combo box and a compact drop-down, a combo field that completes as you type, a date field and calendar, a search field, a template field, segmented buttons, a selector bar, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
 gallery picker with its own flyout, menus written once as lists and drawn as Windows 11's or by Slint, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
@@ -29,14 +29,15 @@ generates them, and fill them in each window with your own words:
 
 ```slint
 export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
-export { FontTools } from "@opal-fluent/font-picker.slint";
+export { ComboTools } from "@opal-fluent/combo-box.slint";
+export { FieldTextTools, InsertField } from "@opal-fluent/field-text-box.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
 export { MenuChoice, Menus } from "@opal-fluent/menus.slint";
 ```
 
 ```rust
-use generated::{ColourTools, FontTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools};
+use generated::{ColourTools, ComboTools, FieldTextTools, GalleryItem, GalleryTools, HelpTips, InfoBarText, MenuChoice, Menus, ParsedColour, TagTools};
 opal_fluent::install!(window, texts);
 ```
 
@@ -91,6 +92,38 @@ global, `TemplateTools`, has its own installer: re-export `TemplateTools`,
 `TemplateLine`, `TemplateEdit` and `TokenPart` from `@opal-fluent/fields.slint`,
 and call `opal_fluent::install_templates!(window)` in each window that has
 one.
+
+## Text with field pills
+
+`FieldTextBox` is a text box (several lines, or one with `single-line`)
+with a pill under it for each field the text can hold. A pill puts its
+field's code in at the cursor, in place of any selection, as if typed (so
+Undo takes it out), or where it's dragged to. The pills' words and codes
+come in as `fields`.
+
+```slint
+import { FieldTextBox } from "@opal-fluent/field-text-box.slint";
+FieldTextBox {
+    text <=> letter;
+    label: "Letter";
+    fields-label: "Fields";
+    fields: [{ label: "Name", code: "{name}" }, { label: "Date", code: "{date}" }];
+}
+```
+
+A drag from a pill carries an `opal_fluent::fields::FieldDrag`, for an
+app that draws its own drag ghost.
+
+Give it `tokens` too (each field's key without its braces, and its label)
+and each field in the text is a pill while you write: the cursor steps over
+it, Backspace and Delete take it out whole, and it can be dragged to
+another place. Copying gives `{key}` codes, and pasting codes turns them
+back into pills. The window needs `opal_fluent::install!`, with
+`FieldRun`, `FieldEdit` and `TemplateToken` in scope.
+
+`DateField` can start with no date (`empty`, with a `placeholder`) and, with
+`clearable`, have its date taken away again. `opal_fluent::dates` turns
+dates into the days since 1970 the field holds, and back.
 
 ## Menus
 
