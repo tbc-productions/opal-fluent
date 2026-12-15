@@ -362,8 +362,21 @@ export component ComboField inherits Rectangle {
 export component SearchField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
+    // What it searches, for screen readers, where the placeholder doesn't
+    // say it.
+    in property <string> label: root.placeholder;
     in property <image> icon: FluentIcons.search;
+    out property <bool> has-focus: field.has-focus;
     callback edited(string);
+    // A key the field doesn't use itself, such as Down to move into the
+    // results or Return to search; `reject` lets the field have it.
+    callback key-pressed(event: KeyEvent) -> EventResult;
+
+    public function focus-field() {
+        field.focus();
+    }
+
+    forward-focus: field;
 
     height: 32px;
     border-radius: FluentTheme.control-radius;
@@ -403,10 +416,14 @@ export component SearchField inherits Rectangle {
                 selection-background-color: FluentTheme.accent;
                 selection-foreground-color: FluentTheme.on-accent;
                 accessible-role: text-input;
-                accessible-label: root.placeholder;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.placeholder;
                 accessible-value: self.text;
                 edited => {
                     root.edited(self.text);
+                }
+                key-pressed(event) => {
+                    root.key-pressed(event)
                 }
             }
 
@@ -930,8 +947,8 @@ export struct TokenPart {
     token: bool,
 }
 
-// A value tinted inside a TokenField.
-component Token inherits Rectangle {
+// A value tinted inside a TokenField, a TemplateField or a FieldTextBox.
+export component Token inherits Rectangle {
     in property <string> text;
     height: 22px;
     border-radius: FluentTheme.control-radius;

@@ -22,8 +22,9 @@
 //! and the few shared words (help tips, info bars, tags, the colour
 //! picker) through globals the app fills with [`install!`], from its own
 //! translations. Re-export those globals from the app's main `.slint` file
-//! (`HelpTips`, `InfoBarText`, `TagTools`, `FontTools`, `ColourTools`,
-//! `ParsedColour`, `GalleryTools`, `GalleryItem`) so Slint generates them.
+//! (`HelpTips`, `InfoBarText`, `TagTools`, `ComboTools`, `FieldTextTools`,
+//! `ColourTools`, `ParsedColour`, `GalleryTools`, `GalleryItem`) so Slint
+//! generates them.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -123,12 +124,12 @@ pub fn unguarded<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Fills the shared controls' globals in one window: their words from a
-/// [`Texts`], and the Rust helpers behind the tags field, the font picker
-/// and the colour picker. Call it for each window, and again when the
+/// [`Texts`], and the Rust helpers behind the tags field, the `ComboBox` (and font picker),
+/// the field text box and the colour picker. Call it for each window, and again when the
 /// language changes.
 ///
 /// The app's generated globals and structs (`HelpTips`, `InfoBarText`,
-/// `TagTools`, `FontTools`, `ColourTools`, `ParsedColour`, `GalleryTools`,
+/// `TagTools`, `ComboTools`, `FieldTextTools`, `FieldRun`, `FieldEdit`, `TemplateToken`, `ColourTools`, `ParsedColour`, `GalleryTools`,
 /// `GalleryItem`, `Menus`, `MenuChoice`, `TimeFields` and `ToggleText`) must be in scope where it is called. A third argument names a function that runs each callback,
 /// such as one that catches panics (`fn(impl FnOnce() -> R) -> R`).
 #[macro_export]
@@ -182,13 +183,224 @@ macro_rules! install {
         tags.set_add_label(words(&texts.tags_add));
         tags.set_remove_label(words(&texts.tags_remove));
 
-        let fonts = window.global::<FontTools<'_>>();
-        fonts.on_closest(move |list, query| {
-            $guard(|| index($crate::fonts::closest(&names(&list), &query)))
+        let combos = window.global::<ComboTools<'_>>();
+        combos.on_matching(move |list, typed| {
+            $guard(|| index($crate::combo::matching(&names(&list), &typed)))
         });
-        fonts.on_position(move |list, name| {
-            $guard(|| index(names(&list).iter().position(|font| *font == name.as_str())))
+        combos.on_nearest(move |list, typed| {
+            $guard(|| index($crate::combo::nearest(&names(&list), &typed)))
         });
+        combos.on_position(move |list, name| {
+            $guard(|| index(names(&list).iter().position(|item| *item == name.as_str())))
+        });
+        combos.on_byte_offset(|text, characters| {
+            $guard(|| {
+                let characters = usize::try_from(characters).unwrap_or(0);
+                let at = $crate::combo::byte_offset(&text, characters);
+                i32::try_from(at).unwrap_or(i32::MAX)
+            })
+        });
+
+        // Types `text` into what has the keyboard, as if typed (empty
+        // `text`: Backspace, which deletes the selection).
+        fn field_type(shown: &::slint::Window, text: ::slint::SharedString) {
+            use ::slint::platform::WindowEvent;
+            let text = if text.is_empty() {
+                ::slint::SharedString::from(::slint::platform::Key::Backspace)
+            } else {
+                text
+            };
+            shown.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            shown.dispatch_event(WindowEvent::KeyReleased { text });
+        }
+        let field_texts = window.global::<FieldTextTools<'_>>();
+        {
+            let weak = ::slint::ComponentHandle::as_weak(window);
+            field_texts.on_type_text(move |text| {
+                $guard(|| {
+                    if let ::std::option::Option::Some(window) = weak.upgrade() {
+                        field_type(window.window(), text);
+                    }
+                })
+            });
+        }
+        field_texts.on_appended(move |text, code| {
+            $guard(|| $crate::fields::appended(&text, &code).into())
+        });
+        let drag =
+            |code: ::slint::SharedString, label: ::slint::SharedString, owner: i32, from: i32| {
+                let mut data = ::slint::DataTransfer::default();
+                data.set_user_data(::std::rc::Rc::new($crate::fields::FieldDrag {
+                    code: code.to_string(),
+                    label: label.to_string(),
+                    owner,
+                    from,
+                }));
+                data
+            };
+        field_texts.on_drag_data(move |code, label| $guard(|| drag(code, label, 0, -1)));
+        field_texts.on_moving_data(move |code, label, owner, from| {
+            $guard(|| drag(code, label, owner, from))
+        });
+        fn field_drag(
+            data: &::slint::DataTransfer,
+        ) -> ::std::option::Option<$crate::fields::FieldDrag> {
+            data.user_data()
+                .and_then(|any| any.downcast_ref::<$crate::fields::FieldDrag>().cloned())
+        }
+        field_texts.on_code_of(move |data| {
+            $guard(|| {
+                field_drag(&data)
+                    .map(|field| field.code.into())
+                    .unwrap_or_default()
+            })
+        });
+        field_texts.on_moved_from(move |data, owner| {
+            $guard(|| {
+                field_drag(&data)
+                    .filter(|field| field.owner == owner && owner != 0)
+                    .map_or(-1, |field| field.from)
+            })
+        });
+        {
+            let next = ::std::rc::Rc::new(::std::cell::Cell::new(0_i32));
+            field_texts.on_new_owner(move || {
+                $guard(|| {
+                    next.set(next.get().wrapping_add(1).max(1));
+                    next.get()
+                })
+            });
+        }
+        fn field_offset(at: i32) -> usize {
+            usize::try_from(at).unwrap_or(0)
+        }
+        fn field_int(at: usize) -> i32 {
+            i32::try_from(at).unwrap_or(i32::MAX)
+        }
+        fn field_keys(
+            tokens: &::slint::ModelRc<TemplateToken>,
+            cells: &::slint::ModelRc<i32>,
+        ) -> ::std::vec::Vec<(::std::string::String, usize)> {
+            tokens
+                .iter()
+                .enumerate()
+                .map(|(at, token)| {
+                    let count = cells.row_data(at).unwrap_or(1);
+                    (token.key.to_string(), usize::try_from(count).unwrap_or(1))
+                })
+                .collect()
+        }
+        fn field_edit(edit: ::std::option::Option<$crate::fields::Edit>) -> FieldEdit {
+            edit.map_or_else(FieldEdit::default, |edit| FieldEdit {
+                ok: true,
+                start: field_int(edit.start),
+                end: field_int(edit.end),
+                text: edit.text.into(),
+            })
+        }
+        field_texts.on_shown(move |template, tokens, cells| {
+            $guard(|| $crate::fields::shown(&template, &field_keys(&tokens, &cells)).into())
+        });
+        field_texts.on_template(move |shown| $guard(|| $crate::fields::template(&shown).into()));
+        field_texts.on_readable(move |shown, tokens| {
+            $guard(|| {
+                let labels: ::std::vec::Vec<_> = tokens
+                    .iter()
+                    .map(|token| (token.key.to_string(), token.label.to_string()))
+                    .collect();
+                $crate::fields::readable(&shown, &labels).into()
+            })
+        });
+        field_texts.on_runs(move |shown, tokens| {
+            $guard(|| {
+                let runs: ::std::vec::Vec<FieldRun> = $crate::fields::runs(&shown)
+                    .into_iter()
+                    .map(|run| FieldRun {
+                        start: field_int(run.start),
+                        end: field_int(run.end),
+                        cells: field_int(run.cells),
+                        label: tokens
+                            .iter()
+                            .find(|token| token.key.as_str() == run.key)
+                            .map_or_else(|| run.key.clone().into(), |token| token.label),
+                        key: run.key.into(),
+                    })
+                    .collect();
+                ::slint::ModelRc::new(::slint::VecModel::from(runs))
+            })
+        });
+        field_texts.on_with_cells(move |cells, at, count| {
+            $guard(|| {
+                let mut cells: ::std::vec::Vec<i32> = cells.iter().collect();
+                let at = field_offset(at);
+                if cells.len() <= at {
+                    cells.resize(at + 1, 1);
+                }
+                cells[at] = count.max(1);
+                ::slint::ModelRc::new(::slint::VecModel::from(cells))
+            })
+        });
+        field_texts.on_middle(move |text, low, high| {
+            $guard(|| {
+                field_int($crate::fields::middle(
+                    &text,
+                    field_offset(low),
+                    field_offset(high),
+                ))
+            })
+        });
+        field_texts.on_next(move |text, at| {
+            $guard(|| field_int($crate::fields::next(&text, field_offset(at))))
+        });
+        field_texts.on_previous(move |text, at| {
+            $guard(|| field_int($crate::fields::previous(&text, field_offset(at))))
+        });
+        field_texts.on_around(move |shown, at| {
+            $guard(|| {
+                let at = field_offset(at);
+                field_edit(
+                    $crate::fields::runs(&shown)
+                        .into_iter()
+                        .find(|run| run.start < at && at < run.end)
+                        .map(|run| $crate::fields::Edit {
+                            start: run.start,
+                            end: run.end,
+                            text: ::std::string::String::new(),
+                        }),
+                )
+            })
+        });
+        field_texts.on_snap(move |shown, at| {
+            $guard(|| field_int($crate::fields::snap(&shown, field_offset(at))))
+        });
+        field_texts.on_step(move |shown, at, forward| {
+            $guard(|| {
+                $crate::fields::beside(&shown, field_offset(at), forward)
+                    .map_or(-1, |(start, end)| {
+                        field_int(if forward { end } else { start })
+                    })
+            })
+        });
+        field_texts.on_copied(move |shown, anchor, cursor| {
+            $guard(|| {
+                $crate::fields::copied(&shown, field_offset(anchor), field_offset(cursor)).into()
+            })
+        });
+        field_texts.on_moved(move |shown, from, to| {
+            $guard(|| {
+                field_edit($crate::fields::moved(
+                    &shown,
+                    field_offset(from),
+                    field_offset(to),
+                ))
+            })
+        });
+        field_texts.on_difference(move |text, wanted| {
+            $guard(|| field_edit($crate::fields::difference(&text, &wanted)))
+        });
+        // Last, once every helper is in: text boxes made before now work
+        // their text out again.
+        field_texts.set_installed(field_texts.get_installed().wrapping_add(1).max(1));
 
         let colours = window.global::<ColourTools<'_>>();
         colours.on_parse(|typed| {
@@ -787,25 +999,24 @@ pub mod clock {
 
     #[cfg(target_os = "windows")]
     mod system {
+        use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SSHORTTIME};
+        use windows::core::PCWSTR;
+
         /// Windows: the short time format the user has set (`h` for a
-        /// 12-hour clock, `H` for 24).
+        /// 12-hour clock, `H` for 24). Asked of Windows directly: running
+        /// a program to read it would flash a console window.
         pub fn twelve_hour() -> bool {
-            std::process::Command::new("reg")
-                .args([
-                    "query",
-                    r"HKCU\Control Panel\International",
-                    "/v",
-                    "sShortTime",
-                ])
-                .output()
+            let mut format = [0u16; 80];
+            // SAFETY: a null name is the user's own locale; Windows writes
+            // at most the buffer's length.
+            #[allow(unsafe_code, reason = "a Win32 call")]
+            let length =
+                unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SSHORTTIME, Some(&mut format)) };
+            let format = usize::try_from(length)
                 .ok()
-                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-                .and_then(|text| {
-                    text.lines()
-                        .find(|line| line.contains("sShortTime"))
-                        .and_then(|line| line.split_whitespace().last().map(str::to_owned))
-                })
-                .is_some_and(|format| format.contains('h') && !format.contains('H'))
+                .and_then(|length| format.get(..length.saturating_sub(1)))
+                .map_or_default(String::from_utf16_lossy);
+            format.contains('h') && !format.contains('H')
         }
     }
 
@@ -865,31 +1076,426 @@ pub mod gallery {
     }
 }
 
-/// Finding a font by name, as the font picker does while typing.
-pub mod fonts {
-    /// The place in `fonts` of the font nearest `query`: the first whose
-    /// name starts with it, else the first with a word starting with it,
-    /// else the first containing it (ignoring case and spaces at the ends),
-    /// else the first that comes after it in alphabetical order (the last
-    /// when none does). `None` for an empty list.
+/// Finding items by name, as the editable `ComboBox` (and the font picker
+/// built on it) does while typing, the way Word's font box does.
+pub mod combo {
+    /// The place in `items` of the first whose name starts with `typed`,
+    /// ignoring case. `None` when none does, or nothing is typed.
     #[must_use]
-    pub fn closest<S: AsRef<str>>(fonts: &[S], query: &str) -> Option<usize> {
-        let query = query.trim().to_lowercase();
-        let names: Vec<String> = fonts
+    pub fn matching<S: AsRef<str>>(items: &[S], typed: &str) -> Option<usize> {
+        if typed.is_empty() {
+            return None;
+        }
+        let typed = typed.to_lowercase();
+        items
             .iter()
-            .map(|name| name.as_ref().to_lowercase())
-            .collect();
-        let first = |test: &dyn Fn(&str) -> bool| names.iter().position(|name| test(name));
-        first(&|name| name.starts_with(&query))
-            .or_else(|| {
-                first(&|name| {
-                    name.split([' ', '-', '_'])
-                        .any(|word| word.starts_with(&query))
-                })
+            .position(|item| item.as_ref().to_lowercase().starts_with(&typed))
+    }
+
+    /// Where `typed` would be in alphabetical order among `items`
+    /// (ignoring case): the first that comes after it, else the last.
+    /// `None` for an empty list.
+    #[must_use]
+    pub fn nearest<S: AsRef<str>>(items: &[S], typed: &str) -> Option<usize> {
+        let typed = typed.to_lowercase();
+        items
+            .iter()
+            .position(|item| item.as_ref().to_lowercase() > typed)
+            .or_else(|| items.len().checked_sub(1))
+    }
+
+    /// Where the first `characters` characters of `text` end, in bytes:
+    /// the end of `text` when it has fewer.
+    #[must_use]
+    pub fn byte_offset(text: &str, characters: usize) -> usize {
+        text.char_indices()
+            .nth(characters)
+            .map_or(text.len(), |(at, _)| at)
+    }
+}
+
+/// The field text box's pills: what a drag from one carries, and how a
+/// field goes at the end of the text.
+pub mod fields {
+    /// What a drag from a field text box's pill carries: the field's code
+    /// and the pill's words (for a drag's ghost).
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct FieldDrag {
+        /// What the pill puts in the text, such as `{name}`.
+        pub code: String,
+        /// The pill's words.
+        pub label: String,
+        /// The text box a pill in the text was dragged from (its
+        /// `owner`), and where the pill starts in it; 0 and -1 for a pill
+        /// from under a box.
+        pub owner: i32,
+        /// See `owner`.
+        pub from: i32,
+    }
+
+    // A field text box keeps each field of its text as a run of blanks
+    // as wide as the field's pill, which is drawn over them, so the text
+    // box itself lays the text out, wraps it, and keeps the cursor,
+    // selection and Undo. A run is cells of a no-break space with an
+    // invisible tag character after it, which never break apart or wrap;
+    // the first cell also carries the field's key, spelt in tag
+    // characters, so the text can be read back as a template.
+
+    /// A cell's space.
+    const CELL: char = '\u{a0}';
+    /// The tag character after each cell.
+    const END: char = '\u{e007f}';
+
+    /// `c` spelt as a tag character, for the keys that can be.
+    fn tag(c: char) -> Option<char> {
+        (' '..='~')
+            .contains(&c)
+            .then(|| char::from_u32(0xE0000 + u32::from(c)))
+            .flatten()
+    }
+
+    /// The character a tag character spells.
+    fn untag(c: char) -> Option<char> {
+        let code = u32::from(c);
+        (0xE0020..=0xE007E)
+            .contains(&code)
+            .then(|| char::from_u32(code - 0xE0000))
+            .flatten()
+    }
+
+    /// A field's run in a text box's text.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Run {
+        /// Where it starts and ends, in bytes.
+        pub start: usize,
+        /// See `start`.
+        pub end: usize,
+        /// The field's key: `name` for `{name}`.
+        pub key: String,
+        /// How many cells wide it is.
+        pub cells: usize,
+    }
+
+    /// The run for the field `key`, `cells` wide (at least one), or
+    /// nothing for a key that can't be spelt in tag characters.
+    #[must_use]
+    pub fn run(key: &str, cells: usize) -> Option<String> {
+        if key.is_empty() {
+            return None;
+        }
+        let mut out = String::from(CELL);
+        for c in key.chars() {
+            out.push(tag(c)?);
+        }
+        out.push(END);
+        for _ in 1..cells.max(1) {
+            out.push(CELL);
+            out.push(END);
+        }
+        Some(out)
+    }
+
+    /// `template` as a text box holds it: each `{key}` of a field in
+    /// `fields` (keys and their runs' widths in cells) as its run; any
+    /// other braces as they are.
+    #[must_use]
+    pub fn shown(template: &str, fields: &[(String, usize)]) -> String {
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let after = &rest[open + 1..];
+            let field = after.find('}').and_then(|close| {
+                let key = &after[..close];
+                let (_, cells) = fields.iter().find(|(known, _)| known == key)?;
+                Some((close, run(key, *cells)?))
+            });
+            if let Some((close, run)) = field {
+                out.push_str(&run);
+                rest = &after[close + 1..];
+            } else {
+                out.push('{');
+                rest = after;
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// The fields' runs in a text box's text, in order.
+    #[must_use]
+    pub fn runs(shown: &str) -> Vec<Run> {
+        let chars: Vec<(usize, char)> = shown.char_indices().collect();
+        let at = |i: usize| chars.get(i).map(|(_, c)| *c);
+        let byte = |i: usize| chars.get(i).map_or(shown.len(), |(b, _)| *b);
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            if at(i) == Some(CELL) && at(i + 1).and_then(untag).is_some() {
+                let start = byte(i);
+                let mut key = String::new();
+                let mut j = i + 1;
+                while let Some(c) = at(j).and_then(untag) {
+                    key.push(c);
+                    j += 1;
+                }
+                if at(j) == Some(END) {
+                    j += 1;
+                }
+                let mut cells = 1;
+                while at(j) == Some(CELL) && at(j + 1) == Some(END) {
+                    j += 2;
+                    cells += 1;
+                }
+                out.push(Run {
+                    start,
+                    end: byte(j),
+                    key,
+                    cells,
+                });
+                i = j;
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// A text box's text written out with `field` for each run (given
+    /// its key), leaving out what is left of a run that was cut apart.
+    fn written(shown: &str, field: impl Fn(&str) -> String) -> String {
+        let mut out = String::with_capacity(shown.len());
+        let mut from = 0;
+        let write = |out: &mut String, part: &str| {
+            let mut chars = part.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == CELL && chars.peek() == Some(&END) {
+                    chars.next();
+                } else if c != END && untag(c).is_none() {
+                    out.push(c);
+                }
+            }
+        };
+        for run in runs(shown) {
+            write(&mut out, &shown[from..run.start]);
+            out.push_str(&field(&run.key));
+            from = run.end;
+        }
+        write(&mut out, &shown[from..]);
+        out
+    }
+
+    /// A text box's text as a template: each run as its `{key}`.
+    #[must_use]
+    pub fn template(shown: &str) -> String {
+        written(shown, |key| format!("{{{key}}}"))
+    }
+
+    /// A text box's text for screen readers: each run as its field's
+    /// words (`labels` gives them by key), or its key.
+    #[must_use]
+    pub fn readable(shown: &str, labels: &[(String, String)]) -> String {
+        written(shown, |key| {
+            labels
+                .iter()
+                .find(|(known, _)| known == key)
+                .map_or_else(|| key.to_owned(), |(_, label)| label.clone())
+        })
+    }
+
+    /// `at` (in bytes) rounded down to a character's start.
+    fn floor(text: &str, at: usize) -> usize {
+        let mut at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    }
+
+    /// The character start halfway from `low` to `high` (at least `low`,
+    /// below `high` when `low` is).
+    #[must_use]
+    pub fn middle(text: &str, low: usize, high: usize) -> usize {
+        floor(text, low + (high.saturating_sub(low)) / 2).max(floor(text, low))
+    }
+
+    /// The character start after `at` (the end at the end).
+    #[must_use]
+    pub fn next(text: &str, at: usize) -> usize {
+        let at = floor(text, at);
+        text[at..]
+            .chars()
+            .next()
+            .map_or(text.len(), |c| at + c.len_utf8())
+    }
+
+    /// The character start before `at` (0 at the start).
+    #[must_use]
+    pub fn previous(text: &str, at: usize) -> usize {
+        let at = floor(text, at);
+        text[..at]
+            .chars()
+            .next_back()
+            .map_or(0, |c| at - c.len_utf8())
+    }
+
+    /// Where the cursor goes for `at`: inside a run, to its nearer end.
+    #[must_use]
+    pub fn snap(shown: &str, at: usize) -> usize {
+        let at = floor(shown, at);
+        runs(shown)
+            .into_iter()
+            .find(|run| run.start < at && at < run.end)
+            .map_or(at, |run| {
+                if at - run.start <= run.end - at {
+                    run.start
+                } else {
+                    run.end
+                }
             })
-            .or_else(|| first(&|name| name.contains(&query)))
-            .or_else(|| first(&|name| name > query.as_str()))
-            .or_else(|| names.len().checked_sub(1))
+    }
+
+    /// The run beside the cursor at `at`: the one starting there
+    /// (`forward`) or ending there.
+    #[must_use]
+    pub fn beside(shown: &str, at: usize, forward: bool) -> Option<(usize, usize)> {
+        runs(shown)
+            .into_iter()
+            .find(|run| {
+                if forward {
+                    run.start == at
+                } else {
+                    run.end == at
+                }
+            })
+            .map(|run| (run.start, run.end))
+    }
+
+    /// What copying from `anchor` to `cursor` puts on the clipboard: the
+    /// selection as a template.
+    #[must_use]
+    pub fn copied(shown: &str, anchor: usize, cursor: usize) -> String {
+        let (from, to) = (anchor.min(cursor), anchor.max(cursor));
+        let (from, to) = (snap(shown, from), snap(shown, to));
+        template(&shown[from..to])
+    }
+
+    /// A change to a text box's text: what goes from `start` to `end` (in
+    /// bytes) in its place.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Edit {
+        /// See the type.
+        pub start: usize,
+        /// See the type.
+        pub end: usize,
+        /// See the type.
+        pub text: String,
+    }
+
+    /// Moving the run that starts at `from` to `to`, as one change, or
+    /// nothing when it stays where it is.
+    #[must_use]
+    pub fn moved(shown: &str, from: usize, to: usize) -> Option<Edit> {
+        let run = runs(shown).into_iter().find(|run| run.start == from)?;
+        let to = snap(shown, to);
+        let pill = &shown[run.start..run.end];
+        if to < run.start {
+            Some(Edit {
+                start: to,
+                end: run.end,
+                text: format!("{pill}{}", &shown[to..run.start]),
+            })
+        } else if to > run.end {
+            Some(Edit {
+                start: run.start,
+                end: to,
+                text: format!("{}{pill}", &shown[run.end..to]),
+            })
+        } else {
+            None
+        }
+    }
+
+    /// The change that turns `text` into `wanted`: the part between what
+    /// they start and end with alike. Nothing when they are the same.
+    #[must_use]
+    pub fn difference(text: &str, wanted: &str) -> Option<Edit> {
+        if text == wanted {
+            return None;
+        }
+        let start = text
+            .char_indices()
+            .zip(wanted.chars())
+            .find(|((_, a), b)| a != b)
+            .map_or(text.len().min(wanted.len()), |((at, _), _)| at);
+        let tail: usize = text[start..]
+            .chars()
+            .rev()
+            .zip(wanted[start..].chars().rev())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
+        Some(Edit {
+            start,
+            end: text.len() - tail,
+            text: wanted[start..wanted.len() - tail].to_owned(),
+        })
+    }
+
+    /// `code` as it goes at the end of `text`: after a space, unless the
+    /// text is empty or already ends in white space.
+    #[must_use]
+    pub fn appended(text: &str, code: &str) -> String {
+        if text.is_empty() || text.ends_with(char::is_whitespace) {
+            code.to_owned()
+        } else {
+            format!(" {code}")
+        }
+    }
+}
+
+/// Dates as the `DateField` and `Calendar` hold them: days since 1 January
+/// 1970 (negative before it), on the proleptic Gregorian calendar.
+pub mod dates {
+    /// The day `year`-`month`-`day` falls on, in days since 1970-01-01.
+    #[must_use]
+    pub fn days_from_ymd(year: i32, month: u32, day: u32) -> i32 {
+        let month = i32::try_from(month).unwrap_or(1);
+        let day = i32::try_from(day).unwrap_or(1);
+        let y = if month <= 2 { year - 1 } else { year };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = if month > 2 { month - 3 } else { month + 9 };
+        let doy = (153 * mp + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146_097 + doe - 719_468
+    }
+
+    /// The year, month (1 to 12) and day of the month `days` after
+    /// 1970-01-01.
+    #[must_use]
+    pub fn ymd_from_days(days: i32) -> (i32, u32, u32) {
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i32::from(month <= 2);
+        (
+            year,
+            u32::try_from(month).unwrap_or(1),
+            u32::try_from(day).unwrap_or(1),
+        )
+    }
+
+    /// The day of the week `days` falls on: 0 for Monday to 6 for Sunday.
+    #[must_use]
+    pub fn weekday(days: i32) -> u32 {
+        // 1 January 1970 was a Thursday.
+        u32::try_from((days + 3).rem_euclid(7)).unwrap_or(0)
     }
 }
 
@@ -993,7 +1599,7 @@ pub mod template {
 
 #[cfg(test)]
 mod tests {
-    use super::{colour, fonts, menus, tags, template};
+    use super::{colour, combo, dates, fields, menus, tags, template};
 
     #[test]
     fn menu_access_keys() {
@@ -1055,15 +1661,119 @@ mod tests {
     }
 
     #[test]
-    fn nearest_font() {
+    fn fields_become_runs_and_back() {
+        let fields = [("title".to_owned(), 3), ("ccli".to_owned(), 2)];
+        let shown = fields::shown("{title} – {ccli} {other} {", &fields);
+        let runs = fields::runs(&shown);
+        assert_eq!(runs.len(), 2);
+        assert_eq!((runs[0].key.as_str(), runs[0].cells), ("title", 3));
+        assert_eq!((runs[1].key.as_str(), runs[1].cells), ("ccli", 2));
+        assert_eq!(runs[0].start, 0);
+        assert!(shown.ends_with(" {other} {"));
+        assert_eq!(fields::template(&shown), "{title} – {ccli} {other} {");
+        let labels = [("title".to_owned(), "Title".to_owned())];
+        assert_eq!(fields::readable(&shown, &labels), "Title – ccli {other} {");
+        // Pills side by side stay apart.
+        let pair = fields::shown("{title}{title}", &fields);
+        assert_eq!(fields::runs(&pair).len(), 2);
+        assert_eq!(fields::template(&pair), "{title}{title}");
+        // What is left of a run cut apart is dropped.
+        let run = &shown[runs[0].start..runs[0].end];
+        let tail = &run[run.len() - 4..];
+        assert_eq!(fields::template(&format!("a{tail}b")), "ab");
+        // Keys that can't be spelt stay as they are.
+        assert_eq!(fields::shown("{é}", &[("é".to_owned(), 2)]), "{é}");
+    }
+
+    #[test]
+    fn the_cursor_steps_over_runs() {
+        let fields = [("name".to_owned(), 4)];
+        let shown = fields::shown("Hi {name}!", &fields);
+        let run = fields::runs(&shown).remove(0);
+        assert_eq!(run.start, 3);
+        assert_eq!(fields::snap(&shown, run.start + 2), run.start);
+        assert_eq!(fields::snap(&shown, run.end - 2), run.end);
+        assert_eq!(fields::snap(&shown, 1), 1);
+        assert_eq!(
+            fields::beside(&shown, run.end, false),
+            Some((run.start, run.end))
+        );
+        assert_eq!(
+            fields::beside(&shown, run.start, true),
+            Some((run.start, run.end))
+        );
+        assert_eq!(fields::beside(&shown, 1, true), None);
+        assert_eq!(fields::copied(&shown, 0, run.end + 1), "Hi {name}!");
+        assert_eq!(fields::copied(&shown, run.end - 1, 1), "i {name}");
+    }
+
+    #[test]
+    fn a_pill_moves_in_one_change() {
+        let fields = [("a".to_owned(), 2)];
+        let shown = fields::shown("x {a} yz", &fields);
+        let run = fields::runs(&shown).remove(0);
+        let apply = |edit: fields::Edit| {
+            format!(
+                "{}{}{}",
+                &shown[..edit.start],
+                edit.text,
+                &shown[edit.end..]
+            )
+        };
+        let to_end = fields::moved(&shown, run.start, shown.len()).unwrap();
+        assert_eq!(fields::template(&apply(to_end)), "x  yz{a}");
+        let to_start = fields::moved(&shown, run.start, 0).unwrap();
+        assert_eq!(fields::template(&apply(to_start)), "{a}x  yz");
+        assert_eq!(fields::moved(&shown, run.start, run.end), None);
+        assert_eq!(fields::moved(&shown, 1, 0), None);
+    }
+
+    #[test]
+    fn halves_and_steps_land_on_characters() {
+        let text = "aé€b";
+        assert_eq!(fields::middle(text, 0, text.len()), 3);
+        assert_eq!(fields::middle(text, 3, 4), 3);
+        assert_eq!(fields::next(text, 1), 3);
+        assert_eq!(fields::next(text, text.len()), text.len());
+        assert_eq!(fields::previous(text, 3), 1);
+        assert_eq!(fields::previous(text, 0), 0);
+    }
+
+    #[test]
+    fn a_difference_is_one_change() {
+        let edit = fields::difference("Dear {name}", "Dear X").unwrap();
+        assert_eq!((edit.start, edit.end, edit.text.as_str()), (5, 11, "X"));
+        assert_eq!(fields::difference("same", "same"), None);
+        let edit = fields::difference("aé", "aéb").unwrap();
+        assert_eq!((edit.start, edit.end, edit.text.as_str()), (3, 3, "b"));
+        let edit = fields::difference("aaa", "aa").unwrap();
+        assert_eq!(edit.end - edit.start, 1);
+    }
+
+    #[test]
+    fn fields_go_at_the_end_after_a_space() {
+        assert_eq!(fields::appended("", "{name}"), "{name}");
+        assert_eq!(fields::appended("Dear", "{name}"), " {name}");
+        assert_eq!(fields::appended("Dear ", "{name}"), "{name}");
+        assert_eq!(fields::appended("Señor\n", "{name}"), "{name}");
+        assert_eq!(fields::appended("Liebe Grüße", "{name}"), " {name}");
+    }
+
+    #[test]
+    fn typing_finds_an_item_as_words_font_box_does() {
         let list = ["Arial", "Avenir", "Georgia", "Noto Sans", "Open Sans"];
-        assert_eq!(fonts::closest(&list, "geo"), Some(2));
-        assert_eq!(fonts::closest(&list, " SANS "), Some(3));
-        assert_eq!(fonts::closest(&list, "oto"), Some(3));
-        // Not a font: where it would be.
-        assert_eq!(fonts::closest(&list, "Helvetica"), Some(3));
-        assert_eq!(fonts::closest(&list, "zzz"), Some(4));
-        assert_eq!(fonts::closest::<&str>(&[], "a"), None);
+        assert_eq!(combo::matching(&list, "geo"), Some(2));
+        assert_eq!(combo::matching(&list, "A"), Some(0));
+        assert_eq!(combo::matching(&list, "av"), Some(1));
+        // Only the start of a name counts.
+        assert_eq!(combo::matching(&list, "sans"), None);
+        assert_eq!(combo::matching(&list, ""), None);
+        // Not an item: where it would be.
+        assert_eq!(combo::nearest(&list, "Helvetica"), Some(3));
+        assert_eq!(combo::nearest(&list, "zzz"), Some(4));
+        assert_eq!(combo::nearest::<&str>(&[], "a"), None);
+        assert_eq!(combo::byte_offset("Español", 6), 7);
+        assert_eq!(combo::byte_offset("Español", 99), 8);
     }
 
     #[test]
@@ -1157,5 +1867,19 @@ mod tests {
             template::inserted("é", Some(1), "x"),
             ("{x}é".to_owned(), 3)
         );
+    }
+    #[test]
+    fn dates_go_both_ways() {
+        assert_eq!(dates::days_from_ymd(1970, 1, 1), 0);
+        assert_eq!(dates::days_from_ymd(2026, 12, 6), 20_793);
+        assert_eq!(dates::days_from_ymd(1969, 12, 31), -1);
+        assert_eq!(dates::ymd_from_days(20_793), (2026, 12, 6));
+        assert_eq!(dates::ymd_from_days(-1), (1969, 12, 31));
+        assert_eq!(
+            dates::ymd_from_days(dates::days_from_ymd(2028, 2, 29)),
+            (2028, 2, 29)
+        );
+        assert_eq!(dates::weekday(0), 3);
+        assert_eq!(dates::weekday(20_793), 6);
     }
 }

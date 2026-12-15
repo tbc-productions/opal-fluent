@@ -1,0 +1,953 @@
+// A text box with field pills: the text, typed as in any field, with
+// each field in it (a mail merge's {name}, a footer's {title}) shown as a
+// pill among the words, and under it a wrapping row of pills, one per
+// field the text can hold. A pill under the box puts its field in at the
+// cursor, in place of any selection (at the end, after a space, while
+// the text has never had the cursor), and the cursor goes after it; it
+// can also be dragged into the text, where it's dropped. A pill in the
+// text is one piece: the cursor steps over it, Backspace and Delete take
+// it out whole, and it can be dragged to another place. Copying puts
+// fields on the clipboard as their codes, and pasting (or typing) a code
+// makes it a pill. Every change goes in as if typed, so the text's own
+// Undo takes it out again. The pills' words come in through `tokens`
+// (by key) and `fields` (with their codes); Rust fills `FieldTextTools`
+// (`opal_fluent::install!`).
+
+import { FluentTheme, TypeScale } from "theme.slint";
+import { FocusRing } from "widgets.slint";
+import { TemplateToken } from "fields.slint";
+
+// A field a `FieldTextBox` offers: its pill's words, and the code a pill
+// puts in the text, such as "{name}".
+export struct InsertField {
+    label: string,
+    code: string,
+}
+
+// A field in a text box's text: where its run of blanks starts and ends
+// (in bytes), how many blanks wide it is, and its pill's words.
+export struct FieldRun {
+    start: int,
+    end: int,
+    cells: int,
+    key: string,
+    label: string,
+}
+
+// A change to a text box's text: `text` from `start` to `end` (in bytes);
+// none when `ok` is false.
+export struct FieldEdit {
+    ok: bool,
+    start: int,
+    end: int,
+    text: string,
+}
+
+// The text box's text as it holds it (each field as a run of blanks the
+// width of its pill), worked out in Rust (`opal_fluent::fields`), and
+// typing into it.
+export global FieldTextTools {
+    // Counts the times Rust has filled this global, so text boxes made
+    // before then work their text out again.
+    in property <int> installed;
+    // Types `text` into whatever has the keyboard, as if typed: in place
+    // of the selection, with the cursor after it. Empty `text` deletes
+    // the selection.
+    callback type-text(text: string);
+    // `code` as it goes at the end of `text`: after a space, unless the
+    // text is empty or already ends in one.
+    pure callback appended(text: string, code: string) -> string;
+    // What a drag from a pill carries: the field, and for a pill in a
+    // text, the text box (`owner`) and where the pill starts in it.
+    pure callback drag-data(code: string, label: string) -> data-transfer;
+    pure callback moving-data(code: string, label: string, owner: int, from: int) -> data-transfer;
+    // The code a drag carries (empty for anything else), and where its
+    // pill starts in the text box `owner` (-1 when it is from elsewhere).
+    pure callback code-of(data: data-transfer) -> string;
+    pure callback moved-from(data: data-transfer, owner: int) -> int;
+    // A number for a new text box, which no other has.
+    callback new-owner() -> int;
+    // A template as the box holds it, given the fields (`tokens`) and
+    // each one's run's width in blanks (`cells`, in the same order), and
+    // back.
+    pure callback shown(template: string, tokens: [TemplateToken], cells: [int]) -> string;
+    pure callback template(shown: string) -> string;
+    // The text for screen readers, with each field's words.
+    pure callback readable(shown: string, tokens: [TemplateToken]) -> string;
+    pure callback runs(shown: string, tokens: [TemplateToken]) -> [FieldRun];
+    // `cells` with `count` at `at` (lengthened as needed).
+    pure callback with-cells(cells: [int], at: int, count: int) -> [int];
+    // The character start halfway from `low` to `high`, and the ones
+    // after and before `at`.
+    pure callback middle(text: string, low: int, high: int) -> int;
+    pure callback next(text: string, at: int) -> int;
+    pure callback previous(text: string, at: int) -> int;
+    // The run `at` is inside (`start` and `end`), or none (`ok` false).
+    pure callback around(shown: string, at: int) -> FieldEdit;
+    // Where the cursor goes for `at`: inside a run, to its nearer end.
+    pure callback snap(shown: string, at: int) -> int;
+    // The far end of the run beside the cursor at `at`: after it
+    // (`forward`) or before it; -1 when there's none.
+    pure callback step(shown: string, at: int, forward: bool) -> int;
+    // The selection as it goes on the clipboard: fields as their codes.
+    pure callback copied(shown: string, anchor: int, cursor: int) -> string;
+    // Moving the run starting at `from` to `to`, as one change.
+    pure callback moved(shown: string, from: int, to: int) -> FieldEdit;
+    // The change that makes `text` into `wanted`.
+    pure callback difference(text: string, wanted: string) -> FieldEdit;
+}
+
+// A field's pill: clicked (or Return or Space) puts it in; it can be
+// dragged into the text.
+component FieldPill inherits Rectangle {
+    in property <string> text;
+    in property <string> code;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 24px;
+    width: words.preferred-width + 20px;
+    border-radius: 12px;
+    background: !root.enabled ? FluentTheme.pressed : touch.pressed ? FluentTheme.pressed : touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.divider;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    forward-focus: focus;
+
+    words := Text {
+        text: root.text;
+        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+        font-size: TypeScale.body-compact;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    DragArea {
+        enabled: root.enabled;
+        allow-copy: true;
+        data: FieldTextTools.drag-data(root.code, root.text);
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    focus := FocusScope {
+        // A click leaves the keyboard in the text, so the field goes in
+        // at its cursor.
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    FocusRing {
+        shown: focus.has-focus;
+        radius: 12px;
+    }
+}
+
+// A field in the text: a pill drawn over its run of blanks. It finds
+// where the run is laid out by asking a hidden copy of the text where a
+// cursor at the run's start would go.
+component InlinePill inherits Rectangle {
+    in property <FieldRun> run;
+    in property <string> text;
+    in property <bool> single-line;
+    in property <length> font-size;
+    in property <length> cell;
+    in property <length> line-height;
+    in property <bool> selected;
+    in property <bool> enabled;
+    in property <int> owner;
+    callback clicked();
+    property <length> x0;
+    property <length> y0;
+
+    function measure() {
+        probe.set-selection-offsets(root.run.start, root.run.start);
+    }
+
+    init => {
+        root.measure();
+    }
+    changed width => {
+        root.measure();
+    }
+    changed text => {
+        root.measure();
+    }
+    changed run => {
+        root.measure();
+    }
+    changed font-size => {
+        root.measure();
+    }
+
+    probe := TextInput {
+        visible: false;
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        single-line: root.single-line;
+        wrap: root.single-line ? no-wrap : word-wrap;
+        vertical-alignment: root.single-line ? center : top;
+        font-size: root.font-size;
+        read-only: true;
+        accessible-role: none;
+        cursor-position-changed(position) => {
+            root.x0 = position.x;
+            root.y0 = position.y;
+        }
+    }
+
+    pill := Rectangle {
+        // A pixel in from each end, so the cursor beside it shows.
+        x: root.x0 + 1px;
+        y: root.y0 + 1px;
+        width: root.run.cells * root.cell - 2px;
+        height: root.line-height - 2px;
+        border-radius: 4px;
+        background: root.selected ? FluentTheme.accent : touch.has-hover && root.enabled ? FluentTheme.tab-hover : FluentTheme.selected;
+        accessible-role: none;
+
+        Text {
+            x: 0;
+            width: parent.width;
+            text: root.run.label;
+            color: root.selected ? FluentTheme.on-accent : root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+            font-size: TypeScale.body-compact;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        DragArea {
+            enabled: root.enabled;
+            allow-copy: true;
+            allow-move: true;
+            data: FieldTextTools.moving-data("{" + root.run.key + "}", root.run.label, root.owner, root.run.start);
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.pointer;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+}
+
+export component FieldTextBox inherits Rectangle {
+    in-out property <string> text;
+    // Shown faintly while the text is empty.
+    in property <string> placeholder;
+    // One line, as a line edit, rather than several.
+    in property <bool> single-line;
+    // The text box's least height when it holds several lines; it grows
+    // with its text up to `text-max-height`, then scrolls.
+    in property <length> text-height: 72px;
+    in property <length> text-max-height: 240px;
+    // The pills under the box.
+    in property <[InsertField]> fields;
+    // The fields the text can show as pills, by key (`name` for
+    // `{name}`), with their words. Without them, codes stay as typed.
+    in property <[TemplateToken]> tokens;
+    in property <bool> enabled: true;
+    // The text's name, and the pills' group's, for screen readers.
+    in property <string> label;
+    in property <string> fields-label;
+    // The text as the box holds it (each field as a run of blanks), for
+    // something drawn under it, such as a spell checker's underlines,
+    // and the text's width and font size there.
+    out property <string> shown-text: input.text;
+    out property <length> shown-width: input.width;
+    out property <length> shown-height: input.height;
+    // Where the first line's top is in the text's area.
+    out property <length> shown-top: root.single-line ? (input.height - root.line-height) / 2 : 0;
+    out property <length> font-size: TypeScale.body;
+    // The cursor, in bytes into `shown-text`, and where it is drawn (in
+    // the box); whether the text has the keyboard and a selection.
+    out property <int> cursor-offset: input.cursor-position-byte-offset;
+    out property <Point> caret;
+    out property <bool> has-focus: input.has-focus;
+    out property <bool> has-selection: root.low < root.high;
+    // A right-click in the box, or the menu key (or Shift+F10:
+    // `by-key`), at this point in the box: for an editing menu.
+    callback context-menu(point: Point, by-key: bool);
+    // Typed in, or changed by a pill, a drop, a paste or Undo.
+    callback edited(text: string);
+
+    // This box, in pills dragged from its text.
+    property <int> owner;
+    // Whether the text has had the cursor yet.
+    property <bool> placed;
+    // Each token's run's width, in blanks.
+    property <[int]> cells;
+    property <[FieldRun]> runs: FieldTextTools.runs(input.text, root.tokens);
+    property <int> low: min(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+    property <int> high: max(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+    property <length> line-height: line.preferred-height;
+    property <length> cell-width: cell.preferred-width / 10;
+
+    // The last change typed over a selection (`replace`, a code made a
+    // pill, a paste, a pill moved): two steps in the text's own Undo (the
+    // old text out, the new in), which Undo and Redo take together while
+    // nothing else has been typed since.
+    property <bool> replaced-on-top;
+    property <bool> replaced-undone;
+
+    // Typing left for a moment, once the key or drop that asked for it
+    // is over: `pending-text` in place of `pending-start` to
+    // `pending-end` (the selection while they are -1).
+    property <string> pending-text;
+    property <int> pending-start: -1;
+    property <int> pending-end: -1;
+    // A drop left for a moment: its point, its code, and where its pill
+    // was in this text (-1 for one from elsewhere).
+    property <string> drop-code;
+    property <int> drop-from: -1;
+    property <int> drop-at;
+    // While a field is dragged over the box: where it would go (bytes
+    // into the text, and where that is drawn), shown by a line.
+    property <bool> aiming: drop.has-drag;
+    property <int> aim: -1;
+    property <Point> aim-place;
+    // Finding where a point is in the text: the range it's in, and where
+    // a cursor at an offset is drawn (from `aim-probe`).
+    property <int> seek-low;
+    property <int> seek-high;
+    property <Point> probed;
+    // Undo or Redo is under way: what it puts back stays as it was, so
+    // a code it puts back isn't made a pill again.
+    property <bool> undoing;
+
+    // Puts `code` in at the cursor, in place of any selection (at the end
+    // while the text has never had the cursor), and leaves the cursor
+    // after it, in the text.
+    public function insert(code: string) {
+        if !root.enabled {
+            return;
+        }
+        let at-end = !root.placed;
+        root.undoing = false;
+        input.focus();
+        if at-end {
+            // Past the end: the cursor goes to the end.
+            input.set-selection-offsets(1000000, 1000000);
+            FieldTextTools.type-text(root.as-shown(FieldTextTools.appended(root.text, code)));
+        } else {
+            FieldTextTools.type-text(root.as-shown(code));
+        }
+    }
+
+    // Replaces the whole text with `text`, as one step to undo.
+    public function replace(text: string) {
+        input.focus();
+        input.set-selection-offsets(0, 1000000);
+        FieldTextTools.type-text(root.as-shown(text));
+        root.replaced-on-top = true;
+        root.replaced-undone = false;
+    }
+
+    // Puts `text` from `start` to `end` of the text as the box holds it
+    // (`shown-text`), as if typed: for a spelling chosen from a menu.
+    public function replace-range(start: int, end: int, text: string) {
+        input.focus();
+        input.set-selection-offsets(start, end);
+        FieldTextTools.type-text(text);
+    }
+
+    // Selects from `anchor` to `cursor` (bytes into `shown-text`).
+    public function select(anchor: int, cursor: int) {
+        input.set-selection-offsets(anchor, cursor);
+    }
+
+    public function select-all() {
+        input.select-all();
+    }
+
+    // Copies the selection, with fields as their codes.
+    public function copy() {
+        if root.low < root.high {
+            clip.text = FieldTextTools.copied(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+            clip.set-selection-offsets(0, 1000000);
+            clip.copy();
+        }
+    }
+
+    public function cut() {
+        if root.low < root.high && root.enabled {
+            let copied = FieldTextTools.copied(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+            input.cut();
+            clip.text = copied;
+            clip.set-selection-offsets(0, 1000000);
+            clip.copy();
+        }
+    }
+
+    // Pastes at the cursor, making codes into pills. It goes straight
+    // into the text, not typed, so a key still held (⌘V) can't turn it
+    // into a shortcut. Text with codes goes through the clipboard as the
+    // box holds it, then the clipboard gets back what it had.
+    public function paste() {
+        if !root.enabled {
+            return;
+        }
+        clip.text = "";
+        clip.paste();
+        let pasted = clip.text;
+        if pasted == "" {
+            return;
+        }
+        let over = root.low < root.high;
+        root.undoing = false;
+        input.focus();
+        let shown = root.as-shown(pasted);
+        if shown == pasted {
+            input.paste();
+        } else {
+            clip.text = shown;
+            clip.set-selection-offsets(0, 1000000);
+            clip.copy();
+            input.paste();
+            clip.text = pasted;
+            clip.set-selection-offsets(0, 1000000);
+            clip.copy();
+        }
+        if over {
+            root.replaced-on-top = true;
+            root.replaced-undone = false;
+        }
+    }
+
+    public function undo() {
+        root.undoing = true;
+        if root.replaced-on-top {
+            input.undo();
+            input.undo();
+            root.replaced-on-top = false;
+            root.replaced-undone = true;
+        } else {
+            input.undo();
+        }
+    }
+
+    public function redo() {
+        root.undoing = true;
+        if root.replaced-undone {
+            input.redo();
+            input.redo();
+            root.replaced-undone = false;
+            root.replaced-on-top = true;
+        } else {
+            input.redo();
+        }
+    }
+
+    pure function as-shown(template: string) -> string {
+        FieldTextTools.installed > 0 ? FieldTextTools.shown(template, root.tokens, root.cells) : template
+    }
+
+    // The text as the box holds it, from `text`, when `text` was changed
+    // from outside (`all`: or the pills' widths changed).
+    function sync(all: bool) {
+        if FieldTextTools.template(input.text) != root.text || (all && input.text != root.as-shown(root.text)) {
+            input.text = root.as-shown(root.text);
+        }
+    }
+
+    // Types `text` in place of the selection. Text typed over a selection
+    // is two steps in the text's own Undo (the selection out, the text
+    // in), which Undo and Redo take together, as for `replace`.
+    function type-over(text: string) {
+        let over = input.anchor-position-byte-offset != input.cursor-position-byte-offset && text != "";
+        root.undoing = false;
+        FieldTextTools.type-text(text);
+        if over {
+            root.replaced-on-top = true;
+            root.replaced-undone = false;
+        }
+    }
+
+    // Where a cursor at `at` is drawn in the text.
+    function probe(at: int) -> Point {
+        aim-probe.set-selection-offsets(at, at);
+        root.probed
+    }
+
+    // Whether `point` comes before a cursor at `at`.
+    function ahead(point: Point, at: int) -> bool {
+        let place = root.probe(at);
+        point.y < place.y || (point.y < place.y + root.line-height && point.x < place.x)
+    }
+
+    // Narrows `seek-low` to `seek-high` by half towards `point`.
+    function halve(point: Point) {
+        if root.seek-low < root.seek-high {
+            let middle = FieldTextTools.middle(input.text, root.seek-low, root.seek-high);
+            if root.ahead(point, middle) {
+                root.seek-high = middle;
+            } else {
+                root.seek-low = FieldTextTools.next(input.text, middle);
+            }
+        }
+    }
+
+    // Of the cursor positions either side of `point` (`after`, and the
+    // one before it), the nearer on its line.
+    function nearer(point: Point, after: int) -> int {
+        if after == 0 {
+            return 0;
+        }
+        let before = FieldTextTools.previous(input.text, after);
+        let a = root.probe(before);
+        let b = root.probe(after);
+        if a.y != b.y {
+            return point.y < b.y ? before : after;
+        }
+        point.x - a.x < b.x - point.x ? before : after
+    }
+
+    // Where in the text (bytes into `shown-text`) a point in the box is:
+    // the nearest place between characters, beside a pill rather than in
+    // it. Slint can't say which character is at a point, so this halves
+    // the text, asking where a cursor would be drawn, enough times for
+    // 64 KB.
+    public function offset-at(x: length, y: length) -> int {
+        let point = {
+            x: x + root.absolute-position.x - input.absolute-position.x,
+            y: y + root.absolute-position.y - input.absolute-position.y,
+        };
+        root.seek-low = 0;
+        root.seek-high = FieldTextTools.next(input.text, 100000000);
+        root.halve(point); root.halve(point); root.halve(point); root.halve(point);
+        root.halve(point); root.halve(point); root.halve(point); root.halve(point);
+        root.halve(point); root.halve(point); root.halve(point); root.halve(point);
+        root.halve(point); root.halve(point); root.halve(point); root.halve(point);
+        let at = root.nearer(point, root.seek-low);
+        let run = FieldTextTools.around(input.text, at);
+        if !run.ok {
+            return at;
+        }
+        // On a pill: the end it's nearer, as drawn.
+        let a = root.probe(run.start);
+        let b = root.probe(run.end);
+        if a.y != b.y {
+            return point.y < b.y ? run.start : run.end;
+        }
+        point.x - a.x < b.x - point.x ? run.start : run.end
+    }
+
+    // Where a field dragged to this point in the box would go.
+    function aim-at(x: length, y: length) {
+        root.aim = root.offset-at(x, y);
+        root.aim-place = root.probe(root.aim);
+    }
+
+    // Types `text` in place of `start` to `end` once this event is over.
+    function later(start: int, end: int, text: string) {
+        root.pending-start = start;
+        root.pending-end = end;
+        root.pending-text = text;
+        pending.running = true;
+    }
+
+    init => {
+        // The text isn't worked out here: the app fills `FieldTextTools`
+        // after its windows are made.
+        root.owner = FieldTextTools.new-owner();
+    }
+    changed text => {
+        root.sync(false);
+    }
+    changed cells => {
+        root.sync(true);
+    }
+    changed tokens => {
+        root.sync(true);
+    }
+
+    forward-focus: input;
+    preferred-height: column.preferred-height;
+    min-height: column.min-height;
+    max-height: column.max-height;
+
+    // A blank's width, and a line's height.
+    cell := Text {
+        visible: false;
+        text: "\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}\u{a0}\u{e007f}";
+        font-size: root.font-size;
+        accessible-role: none;
+    }
+    line := Text {
+        visible: false;
+        text: "Ag";
+        font-size: root.font-size;
+        accessible-role: none;
+    }
+    // Each field's pill's width, in blanks: its words with room either
+    // side.
+    for token[i] in root.tokens: Text {
+        property <int> count: root.cell-width > 0 ? ceil((self.preferred-width + 16px) / root.cell-width) : 1;
+        property <int> installed: FieldTextTools.installed;
+        visible: false;
+        text: token.label;
+        font-size: TypeScale.body-compact;
+        accessible-role: none;
+        init => {
+            root.cells = FieldTextTools.with-cells(root.cells, i, self.count);
+        }
+        changed count => {
+            root.cells = FieldTextTools.with-cells(root.cells, i, self.count);
+        }
+        changed installed => {
+            root.cells = FieldTextTools.with-cells(root.cells, i, self.count);
+        }
+    }
+
+    pending := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.pending-start >= 0 {
+                input.set-selection-offsets(root.pending-start, root.pending-end);
+            }
+            root.type-over(root.pending-text);
+        }
+    }
+
+    // A drop, once it's over: the cursor goes where the line was, then
+    // the field goes in, or the pill moves there.
+    drop-timer := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            input.focus();
+            input.set-selection-offsets(root.drop-at, root.drop-at);
+            if root.drop-from >= 0 {
+                let edit = FieldTextTools.moved(input.text, root.drop-from, root.drop-at);
+                if edit.ok {
+                    input.set-selection-offsets(edit.start, edit.end);
+                    root.type-over(edit.text);
+                }
+            } else {
+                root.type-over(root.as-shown(root.drop-code));
+            }
+        }
+    }
+
+    column := VerticalLayout {
+        spacing: 8px;
+
+        box := Rectangle {
+            height: root.single-line ? 32px : clamp(input.preferred-height + 12px, root.text-height, max(root.text-height, root.text-max-height));
+            border-radius: FluentTheme.control-radius;
+            background: !root.enabled ? FluentTheme.pressed : input.has-focus ? FluentTheme.panel : field-touch.has-hover ? FluentTheme.tab-hover : FluentTheme.control;
+            border-width: 1px;
+            border-color: drop.has-drag ? FluentTheme.accent : FluentTheme.divider;
+
+            // The accent line along the foot while typing, as Fluent's
+            // fields.
+            Rectangle {
+                y: parent.height - 2px;
+                height: 2px;
+                x: 1px;
+                width: parent.width - 2px;
+                border-radius: 1px;
+                background: FluentTheme.accent;
+                visible: input.has-focus || drop.has-drag;
+            }
+
+            // A click in the padding goes to the text.
+            field-touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: MouseCursor.text;
+                clicked => {
+                    input.focus();
+                }
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        root.context-menu({ x: self.absolute-position.x - root.absolute-position.x + self.mouse-x, y: self.absolute-position.y - root.absolute-position.y + self.mouse-y }, false);
+                    }
+                }
+            }
+
+            if root.text == "" && root.placeholder != "": Text {
+                x: 11px;
+                y: root.single-line ? 0px : 6px;
+                width: parent.width - 22px;
+                height: root.single-line ? parent.height : self.preferred-height;
+                text: root.placeholder;
+                font-size: root.font-size;
+                color: FluentTheme.text-faint;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            keys := FocusScope {
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                capture-key-pressed(event) => {
+                    if !event.modifiers.control || event.modifiers.alt || (event.text != "z" && event.text != "Z" && event.text != "y") {
+                        return reject;
+                    }
+                    if event.modifiers.shift || event.text == "y" {
+                        root.redo();
+                    } else {
+                        root.undo();
+                    }
+                    accept
+                }
+
+                scroll := Flickable {
+                    // A drag selects text rather than scrolling.
+                    mouse-drag-pan-enabled: false;
+                    x: 11px;
+                    y: root.single-line ? 0px : 6px;
+                    width: parent.width - 22px;
+                    height: root.single-line ? parent.height : parent.height - 12px;
+                    content-width: root.single-line ? max(self.width, input.preferred-width) : self.width;
+                    content-height: max(self.height, input.preferred-height);
+
+                    // Whatever is drawn under the text, such as a spell
+                    // checker's underlines.
+                    @children
+
+                    input := TextInput {
+                        width: root.single-line ? max(scroll.width, self.preferred-width) : scroll.width;
+                        height: max(scroll.height, self.preferred-height);
+                        // Until it's first typed in or set (by `sync`),
+                        // which takes this binding away.
+                        text: root.as-shown(root.text);
+                        single-line: root.single-line;
+                        wrap: root.single-line ? no-wrap : word-wrap;
+                        vertical-alignment: root.single-line ? center : top;
+                        enabled: root.enabled;
+                        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                        font-size: root.font-size;
+                        selection-background-color: FluentTheme.accent.transparentize(0.6);
+                        selection-foreground-color: FluentTheme.text;
+                        accessible-role: text-input;
+                        accessible-label: root.label;
+                        accessible-value: FieldTextTools.readable(self.text, root.tokens);
+                        accessible-placeholder-text: root.placeholder;
+                        accessible-enabled: root.enabled;
+                        changed has-focus => {
+                            if self.has-focus {
+                                root.placed = true;
+                            }
+                        }
+                        key-pressed(event) => {
+                            let at = self.cursor-position-byte-offset;
+                            let anchor = self.anchor-position-byte-offset;
+                            root.undoing = false;
+                            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                                root.context-menu({
+                                    x: self.absolute-position.x - root.absolute-position.x + root.caret.x,
+                                    y: self.absolute-position.y - root.absolute-position.y + root.caret.y + root.line-height,
+                                }, true);
+                                return accept;
+                            }
+                            if event.modifiers.control && !event.modifiers.alt {
+                                // Copying and cutting put fields on the
+                                // clipboard as their codes; pasting makes
+                                // codes into pills.
+                                if event.text == "c" && anchor != at {
+                                    root.copy();
+                                    return accept;
+                                }
+                                if event.text == "x" && anchor != at {
+                                    root.cut();
+                                    return accept;
+                                }
+                                if event.text == "v" {
+                                    root.paste();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            // Backspace and Delete beside a pill take it
+                            // out whole.
+                            if event.text == Key.Backspace && anchor == at {
+                                let start = FieldTextTools.step(self.text, at, false);
+                                if start >= 0 {
+                                    self.set-selection-offsets(start, at);
+                                }
+                                return reject;
+                            }
+                            if event.text == Key.Delete && anchor == at {
+                                let end = FieldTextTools.step(self.text, at, true);
+                                if end >= 0 {
+                                    self.set-selection-offsets(at, end);
+                                }
+                                return reject;
+                            }
+                            // The arrows step over a pill in one go.
+                            if (event.text == Key.LeftArrow || event.text == Key.RightArrow) && !event.modifiers.alt && !event.modifiers.meta && (anchor == at || event.modifiers.shift) {
+                                let to = FieldTextTools.step(self.text, at, event.text == Key.RightArrow);
+                                if to >= 0 {
+                                    self.set-selection-offsets(event.modifiers.shift ? anchor : to, to);
+                                    return accept;
+                                }
+                            }
+                            reject
+                        }
+                        edited => {
+                            // Typing (or Undo inside the text's own steps)
+                            // leaves a replace behind.
+                            root.replaced-on-top = false;
+                            root.replaced-undone = false;
+                            let template = FieldTextTools.template(self.text);
+                            if template != root.text {
+                                root.text = template;
+                                root.edited(template);
+                            }
+                            // A code typed in becomes its pill, and what is
+                            // left of a pill cut apart goes: as one more
+                            // step to undo.
+                            let edit = FieldTextTools.difference(self.text, root.as-shown(template));
+                            if edit.ok && !root.undoing {
+                                root.later(edit.start, edit.end, edit.text);
+                            }
+                        }
+                        cursor-position-changed(position) => {
+                            // Never inside a pill.
+                            let at = FieldTextTools.snap(self.text, self.cursor-position-byte-offset);
+                            let anchor = FieldTextTools.snap(self.text, self.anchor-position-byte-offset);
+                            if at != self.cursor-position-byte-offset || anchor != self.anchor-position-byte-offset {
+                                self.set-selection-offsets(anchor, at);
+                                return;
+                            }
+                            root.caret = position;
+                            // The cursor's line kept in view.
+                            if position.x + scroll.content-x < 0 {
+                                scroll.content-x = -position.x;
+                            } else if position.x + scroll.content-x > scroll.width - 2px {
+                                scroll.content-x = scroll.width - 2px - position.x;
+                            }
+                            if position.y + scroll.content-y < 0 {
+                                scroll.content-y = -position.y;
+                            } else if position.y + root.line-height + scroll.content-y > scroll.height {
+                                scroll.content-y = scroll.height - root.line-height - position.y;
+                            }
+                        }
+                    }
+
+                    for run in root.runs: InlinePill {
+                        x: 0;
+                        y: 0;
+                        width: input.width;
+                        height: input.height;
+                        run: run;
+                        text: input.text;
+                        single-line: root.single-line;
+                        font-size: root.font-size;
+                        cell: root.cell-width;
+                        line-height: root.line-height;
+                        selected: root.low < root.high && root.low <= run.start && run.end <= root.high;
+                        enabled: root.enabled;
+                        owner: root.owner;
+                        clicked => {
+                            input.focus();
+                            input.set-selection-offsets(run.start, run.end);
+                        }
+                    }
+                    // A copy of the text that says where a cursor would
+                    // go, for finding where a drag points.
+                    aim-probe := TextInput {
+                        visible: false;
+                        x: input.x;
+                        y: input.y;
+                        width: input.width;
+                        height: input.height;
+                        text: input.text;
+                        single-line: root.single-line;
+                        wrap: root.single-line ? no-wrap : word-wrap;
+                        vertical-alignment: root.single-line ? center : top;
+                        font-size: root.font-size;
+                        read-only: true;
+                        accessible-role: none;
+                        cursor-position-changed(position) => {
+                            root.probed = position;
+                        }
+                    }
+
+                    // Where a dragged field would go.
+                    Rectangle {
+                        x: input.x + root.aim-place.x;
+                        y: input.y + root.aim-place.y;
+                        width: 2px;
+                        height: root.line-height;
+                        background: FluentTheme.text;
+                        visible: root.aiming && root.aim >= 0;
+                    }
+                }
+            }
+
+            // Copying and pasting go through this, so fields go on the
+            // clipboard as their codes.
+            clip := TextInput {
+                visible: false;
+                accessible-role: none;
+            }
+
+            drop := DropArea {
+                enabled: root.enabled;
+                can-drop(event) => {
+                    if FieldTextTools.code-of(event.data) == "" {
+                        return DragAction.none;
+                    }
+                    root.aim-at(self.absolute-position.x - root.absolute-position.x + event.position.x, self.absolute-position.y - root.absolute-position.y + event.position.y);
+                    FieldTextTools.moved-from(event.data, root.owner) >= 0 ? DragAction.move : DragAction.copy
+                }
+                dropped(event) => {
+                    root.aim-at(self.absolute-position.x - root.absolute-position.x + event.position.x, self.absolute-position.y - root.absolute-position.y + event.position.y);
+                    root.drop-code = FieldTextTools.code-of(event.data);
+                    root.drop-from = FieldTextTools.moved-from(event.data, root.owner);
+                    root.drop-at = root.aim;
+                    drop-timer.running = true;
+                    root.drop-from >= 0 ? DragAction.move : DragAction.copy
+                }
+            }
+        }
+
+        if root.fields.length > 0: Rectangle {
+            accessible-role: groupbox;
+            accessible-label: root.fields-label;
+            FlexboxLayout {
+                spacing: 6px;
+                for field in root.fields: FieldPill {
+                    text: field.label;
+                    code: field.code;
+                    enabled: root.enabled;
+                    clicked => {
+                        root.insert(field.code);
+                    }
+                }
+            }
+        }
+    }
+}

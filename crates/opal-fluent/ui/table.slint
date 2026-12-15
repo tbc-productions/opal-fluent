@@ -22,7 +22,8 @@ export struct TableColumn {
     width: length,
     // Numbers and counts sit at the right.
     right: bool,
-    // 0 plain, 1 muted, 2 caution (a warning), 3 strong (semibold).
+    // 0 plain, 1 muted, 2 caution (a warning), 3 strong (semibold),
+    // 4 a tag: a small pill, grey or (for an `accent` row) the accent.
     tone: int,
     // Its cells can be typed in (whole numbers), such as a count to
     // correct.
@@ -34,13 +35,16 @@ export struct TableRow {
     // Lines shown under the row when it is open.
     children: [string],
     open: bool,
-    // The current one of its kind: a tick before it, and its first cell
-    // in semibold.
+    // The current one of its kind: a tick (in the tick column when the
+    // table has one, else before its first cell), and its first cell in
+    // semibold.
     marked: bool,
     // Its cells muted, such as something that can't be reached.
     muted: bool,
     // A tooltip for the row, such as all of a shortened cell.
     tip: string,
+    // Its tags (tone 4 cells) in the accent colour, such as "New".
+    accent: bool,
 }
 
 // One cell's text.
@@ -64,7 +68,17 @@ export component DataTable inherits Rectangle {
     in property <string> empty-text;
     // What the table is, for screen readers.
     in property <string> label;
+    // When set, each row ends with a More (…) button, named this for
+    // screen readers, which opens a menu for its row.
+    in property <string> row-menu-label;
+    // Rows can be ticked: a narrow column of their own, with no heading,
+    // comes first and holds the tick, so the words never move when a tick
+    // comes or goes.
+    in property <bool> ticks;
     callback row-chosen(row: int);
+    // A row's More button: open its menu at `x`, `y` (the button's lower
+    // left corner, in the table).
+    callback row-menu(row: int, x: length, y: length);
     // Return, or a double-click on a row that has no lines to open.
     callback row-activated(row: int);
     callback row-toggled(row: int, open: bool);
@@ -75,6 +89,7 @@ export component DataTable inherits Rectangle {
     property <length> row-height: 32px;
     property <length> child-height: 26px;
     property <length> list-y;
+    property <length> tick-width: 24px;
 
     pure function width-of(i: int) -> length {
         i < root.widths.length && root.widths[i] > 0 ? root.widths[i] : root.columns[i].width
@@ -92,6 +107,7 @@ export component DataTable inherits Rectangle {
             marked: row.marked,
             muted: row.muted,
             tip: row.tip,
+            accent: row.accent,
         };
         root.row-toggled(r, !row.open);
     }
@@ -149,6 +165,9 @@ export component DataTable inherits Rectangle {
                 padding-left: 10px;
                 padding-right: root.gutter;
                 spacing: 0;
+                if root.ticks: Rectangle {
+                    width: root.tick-width;
+                }
                 for column[i] in root.columns: Rectangle {
                     property <bool> stretches: column.width == 0;
                     min-width: self.stretches ? 80px : root.width-of(i);
@@ -200,6 +219,9 @@ export component DataTable inherits Rectangle {
                             }
                         }
                     }
+                }
+                if root.row-menu-label != "": Rectangle {
+                    width: 32px;
                 }
             }
 
@@ -260,6 +282,17 @@ export component DataTable inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: root.gutter;
+                        if root.ticks: Rectangle {
+                            width: root.tick-width;
+                            if row.marked: Image {
+                                x: 0;
+                                width: 14px;
+                                height: 14px;
+                                source: FluentIcons.ok;
+                                colorize: FluentTheme.accent;
+                                accessible-role: none;
+                            }
+                        }
                         for column[i] in root.columns: Rectangle {
                             property <bool> stretches: column.width == 0;
                             min-width: self.stretches ? 80px : root.width-of(i);
@@ -290,7 +323,7 @@ export component DataTable inherits Rectangle {
                             }
 
                             // The tick, before the first cell.
-                            if i == 0 && row.marked && !row-box.can-open: Image {
+                            if i == 0 && row.marked && !row-box.can-open && !root.ticks: Image {
                                 x: 0;
                                 width: 14px;
                                 height: 14px;
@@ -299,8 +332,24 @@ export component DataTable inherits Rectangle {
                                 accessible-role: none;
                             }
 
-                            if !column.editable: Cell {
-                                x: i == 0 ? (row-box.can-open || row.marked ? 20px : 0) : (column.right ? 0 : 8px);
+                            if !column.editable && column.tone == 4 && i < row.cells.length && row.cells[i] != "": Rectangle {
+                                x: 8px;
+                                width: min(tag.preferred-width + 16px, parent.width - 16px);
+                                height: 20px;
+                                border-radius: 10px;
+                                background: row.accent ? FluentTheme.accent : FluentTheme.divider;
+                                tag := Text {
+                                    text: row.cells[i];
+                                    color: row.accent ? FluentTheme.on-accent : FluentTheme.text-muted;
+                                    font-size: TypeScale.caption;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if !column.editable && column.tone != 4: Cell {
+                                x: i == 0 ? (row-box.can-open || (row.marked && !root.ticks) ? 20px : 0) : (column.right ? 0 : 8px);
                                 width: parent.width - self.x - 8px;
                                 column: column;
                                 text: i < row.cells.length ? row.cells[i] : "";
@@ -365,6 +414,35 @@ export component DataTable inherits Rectangle {
                                     border-radius: 1px;
                                     background: FluentTheme.accent;
                                     visible: field.has-focus;
+                                }
+                            }
+                        }
+
+                        if root.row-menu-label != "": Rectangle {
+                            width: 32px;
+                            more := Rectangle {
+                                width: 28px;
+                                height: 24px;
+                                border-radius: FluentTheme.control-radius;
+                                background: more-touch.pressed ? FluentTheme.pressed : more-touch.has-hover ? FluentTheme.tab-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: root.row-menu-label + (row.cells.length > 0 ? ", " + row.cells[0] : "");
+                                accessible-action-default => {
+                                    root.choose(r);
+                                    root.row-menu(r, self.absolute-position.x - root.absolute-position.x, self.absolute-position.y - root.absolute-position.y + self.height);
+                                }
+                                Image {
+                                    source: FluentIcons.more;
+                                    colorize: FluentTheme.text-muted;
+                                    width: 16px;
+                                    height: 16px;
+                                }
+
+                                more-touch := TouchArea {
+                                    clicked => {
+                                        root.choose(r);
+                                        root.row-menu(r, more.absolute-position.x - root.absolute-position.x, more.absolute-position.y - root.absolute-position.y + more.height);
+                                    }
                                 }
                             }
                         }

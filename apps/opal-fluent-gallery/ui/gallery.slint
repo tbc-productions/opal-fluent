@@ -11,6 +11,9 @@ import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker, ColourTools } from "@opal-fluent/colour-picker.slint";
 import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
+import { EditableComboBox } from "@opal-fluent/combo-box.slint";
+import { FieldTextBox } from "@opal-fluent/field-text-box.slint";
+import { SelectorBar } from "@opal-fluent/widgets.slint";
 import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
 import { SplitView } from "@opal-fluent/widgets.slint";
 import { ComboBox, ComboField, Completed, DropDown, SearchField, TemplateField, TemplateToken, TokenField } from "@opal-fluent/fields.slint";
@@ -24,7 +27,8 @@ import { MenuChoice } from "@opal-fluent/menus.slint";
 export { Palette } from "std-widgets.slint";
 export { FluentTheme, Motion, TypeScale } from "@opal-fluent/theme.slint";
 export { HelpTips, InfoBarText, TagTools } from "@opal-fluent/widgets.slint";
-export { FontTools } from "@opal-fluent/font-picker.slint";
+export { ComboTools } from "@opal-fluent/combo-box.slint";
+export { FieldEdit, FieldRun, FieldTextTools, InsertField } from "@opal-fluent/field-text-box.slint";
 export { Menus, MenuChoice } from "@opal-fluent/menus.slint";
 export { ColourTools, ParsedColour } from "@opal-fluent/colour-picker.slint";
 export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
@@ -58,6 +62,14 @@ component Label inherits Text {
 
 export component GalleryWindow inherits Window {
     in-out property <bool> long;
+    in-out property <int> paper;
+    // Where in the Letter box's text a point in the box is (for tests).
+    public function letter-offset-at(x: length, y: length) -> int {
+        letter-box.offset-at(x, y)
+    }
+    in-out property <string> letter: "Dear {name},\nSent {date}";
+    in-out property <int> selector;
+    in-out property <int> event-date: -1;
     // The layers in the panes sample; Rust moves them.
     in-out property <[ReorderItem]> layers;
     callback layer-moved(from: int, to: int);
@@ -137,8 +149,8 @@ export component GalleryWindow inherits Window {
     property <[string]> fonts: ["Arial", "Avenir Next", "Georgia", "Helvetica Neue", "Inter", "Noto Sans", "Open Sans", "SF Pro"];
     property <[TableRow]> rows: [
         { cells: ["Annual report", "Sam Lee", "12"], children: ["Draft 1", "Draft 2"] },
-        { cells: ["Garden plan", "Alex Morgan", "7"] },
-        { cells: ["Team photo", "Jordan Patel", "4"] },
+        { cells: ["Garden plan", "Alex Morgan", "7", "New"], accent: true, marked: true },
+        { cells: ["Team photo", "Jordan Patel", "4", "Shared"] },
     ];
     property <[length]> widths: [0px, 180px, 80px];
     property <int> style: 1;
@@ -327,6 +339,22 @@ export component GalleryWindow inherits Window {
                             label: "Font";
                             chosen(i, name) => { root.font = i; }
                         }
+                        Label { text: "Paper size"; }
+                        EditableComboBox {
+                            items: ["A4", "A5", "Letter", root.long ? "A paper size with a name that runs on and on" : "Legal"];
+                            current-index: root.paper;
+                            current: self.items[root.paper];
+                            label: "Paper size";
+                            chosen(i, name) => { root.paper = i; }
+                        }
+                        Label { text: "Letter"; }
+                        letter-box := FieldTextBox {
+                            text <=> root.letter;
+                            label: "Letter";
+                            fields-label: "Fields";
+                            fields: [{ label: "Name", code: "{name}" }, { label: root.long ? "The date it was sent, written out in full" : "Date", code: "{date}" }];
+                            tokens: [{ key: "name", label: "Name" }, { key: "date", label: root.long ? "The date it was sent, written out in full" : "Date" }];
+                        }
                         Label { text: "Colour"; }
                         HorizontalLayout {
                             spacing: 8px;
@@ -397,13 +425,22 @@ export component GalleryWindow inherits Window {
 
                     Card {
                         title: "Table";
+                        SelectorBar {
+                            items: ["All", "Shared", root.long ? "Everything you have opened in the last month" : "Recent"];
+                            current: root.selector;
+                            label: "Show";
+                            chosen(i) => { root.selector = i; }
+                        }
                         DataTable {
                             height: 180px;
                             columns: [
                                 { title: "Title", width: 0px },
                                 { title: "Owner", width: 180px, tone: 1 },
                                 { title: "Opens", width: 80px, right: true, editable: true },
+                                { title: "", width: 72px, tone: 4 },
                             ];
+                            ticks: true;
+                            row-menu-label: "More";
                             rows <=> root.rows;
                             widths <=> root.widths;
                             selectable: true;
@@ -524,6 +561,7 @@ export component GalleryWindow inherits Window {
                             DateField { width: 180px; value: root.date; today: root.today; label: "Date"; edited(d) => { root.date = d; root.cursor = d; } }
                             DateField { width: 180px; value: root.date; label: "Invalid date"; invalid: true; }
                             DateField { width: 180px; value: root.date; label: "Disabled date"; enabled: false; }
+                            DateField { width: 180px; value: root.event-date; empty: root.event-date < 0; clearable: true; placeholder: "No date"; today: root.today; label: "Event date"; edited(d) => { root.event-date = d; } cleared => { root.event-date = -1; } }
                         }
                         HorizontalLayout {
                             alignment: start;

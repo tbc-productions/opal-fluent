@@ -14,7 +14,7 @@
 
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, TypeScale } from "theme.slint";
-import { FocusRing } from "widgets.slint";
+import { FocusRing, IconButton } from "widgets.slint";
 import { FieldBox } from "fields.slint";
 
 export struct CalendarDay {
@@ -84,6 +84,8 @@ export global DateTools {
     in property <string> previous-month;
     in property <string> next-month;
     in property <string> calendar;
+    // A clearable DateField's clear button, read out.
+    in property <string> clear;
 }
 
 // A month of days to choose from, with the month before and after a click
@@ -269,14 +271,26 @@ export component Calendar inherits VerticalLayout {
 export component DateField inherits Rectangle {
     in property <int> value;
     in property <int> today: -1;
+    // No date yet: the field shows `placeholder`, and the calendar and
+    // the arrow keys start from `today`.
+    in property <bool> empty;
+    in property <string> placeholder;
+    // The date can be taken away (no date at all): a clear button shows
+    // while there is one, and Delete clears it too.
+    in property <bool> clearable;
     // What the date is, for screen readers.
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> invalid;
     callback edited(days: int);
+    // A clearable field was emptied.
+    callback cleared();
     out property <bool> has-focus: keys.has-focus;
 
     property <bool> calendar-open;
+    // The day the keys and the calendar start from.
+    property <int> shown: root.empty && root.today >= 0 ? root.today : root.value;
+    property <bool> can-clear: root.clearable && !root.empty;
 
     function open-calendar() {
         if root.enabled {
@@ -289,7 +303,7 @@ export component DateField inherits Rectangle {
     min-width: 120px;
     accessible-role: combobox;
     accessible-label: root.label;
-    accessible-value: DateTools.spoken(root.value);
+    accessible-value: root.empty ? "" : DateTools.spoken(root.value);
     accessible-enabled: root.enabled;
     accessible-expandable: true;
     accessible-expanded: root.calendar-open;
@@ -297,10 +311,10 @@ export component DateField inherits Rectangle {
         root.open-calendar();
     }
     accessible-action-increment => {
-        root.edited(root.value + 1);
+        root.edited(root.empty ? root.shown : root.value + 1);
     }
     accessible-action-decrement => {
-        root.edited(root.value - 1);
+        root.edited(root.empty ? root.shown : root.value - 1);
     }
     forward-focus: keys;
 
@@ -308,11 +322,15 @@ export component DateField inherits Rectangle {
         enabled: root.enabled;
         key-pressed(event) => {
             if event.text == Key.UpArrow && !event.modifiers.alt {
-                root.edited(root.value + 1);
+                root.edited(root.empty ? root.shown : root.value + 1);
                 return accept;
             }
             if event.text == Key.DownArrow && !event.modifiers.alt {
-                root.edited(root.value - 1);
+                root.edited(root.empty ? root.shown : root.value - 1);
+                return accept;
+            }
+            if (event.text == Key.Delete || event.text == Key.Backspace) && root.can-clear {
+                root.cleared();
                 return accept;
             }
             if event.text == Key.DownArrow || event.text == Key.F4 || event.text == Key.Return || event.text == " " {
@@ -330,9 +348,9 @@ export component DateField inherits Rectangle {
 
             Text {
                 x: 10px;
-                width: parent.width - 48px;
-                text: DateTools.format(root.value);
-                color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                width: parent.width - (root.can-clear ? 78px : 48px);
+                text: root.empty ? root.placeholder : DateTools.format(root.value);
+                color: root.enabled && !root.empty ? FluentTheme.text : FluentTheme.text-faint;
                 font-size: TypeScale.body;
                 vertical-alignment: center;
                 overflow: elide;
@@ -353,6 +371,21 @@ export component DateField inherits Rectangle {
                 clicked => {
                     keys.focus();
                     root.open-calendar();
+                }
+            }
+
+            if root.can-clear: IconButton {
+                x: parent.width - 66px;
+                y: (parent.height - self.height) / 2;
+                width: 28px;
+                height: 28px;
+                icon: FluentIcons.dismiss;
+                icon-size: 14px;
+                text: DateTools.clear;
+                enabled: root.enabled;
+                clicked => {
+                    keys.focus();
+                    root.cleared();
                 }
             }
         }
@@ -377,9 +410,9 @@ export component DateField inherits Rectangle {
             accessible-label: DateTools.calendar;
 
             calendar := Calendar {
-                value: root.value;
+                value: root.empty ? -1 : root.value;
                 today: root.today;
-                cursor: root.value;
+                cursor: root.shown;
                 init => {
                     self.focus-days();
                 }
@@ -387,7 +420,7 @@ export component DateField inherits Rectangle {
                     root.calendar-open = false;
                     popup.close();
                     keys.focus();
-                    if days != root.value {
+                    if root.empty || days != root.value {
                         root.edited(days);
                     }
                 }

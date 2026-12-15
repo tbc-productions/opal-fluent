@@ -29,7 +29,7 @@ export global RibbonFlyouts {
     // The flyout whose button opens it as if clicked (for the keyboard,
     // and screenshots). The button clears it once it has.
     in-out property <string> requested;
-    // Which field Find/Replace puts the keyboard in ("find" or
+    // Which field Find & Replace puts the keyboard in ("find" or
     // "replace"), and a count that puts it there again while it is open.
     in-out property <string> find-field: "find";
     in-out property <int> find-focus;
@@ -221,6 +221,9 @@ export component RibbonStrip inherits Rectangle {
     flick := Flickable {
         content-width: max(self.width, row.preferred-width);
         content-height: self.height;
+        // A mouse drag selects text in the ribbon's fields; the wheel and
+        // touch still scroll.
+        mouse-drag-pan-enabled: false;
         animate content-x { duration: Motion.reduce ? 0ms : Motion.fast; easing: cubic-bezier(0.23, 1, 0.32, 1); }
 
         row := HorizontalLayout {
@@ -1038,6 +1041,7 @@ export component GalleryPicker inherits Rectangle {
                 Flickable {
                     content-height: column.preferred-height;
                     interactive: column.preferred-height > self.height;
+                    mouse-drag-pan-enabled: false;
                     column := VerticalLayout {
                         width: parent.width;
                         padding-top: 6px;
