@@ -2836,3 +2836,218 @@ export component ProgressBar inherits Rectangle {
         background: FluentTheme.accent;
     }
 }
+
+// Fluent's indeterminate progress ring: an accent arc that turns while
+// something with no known length goes on, such as waiting for a browser.
+// With reduced motion it holds still and breathes instead. Give it a
+// `label` when no words beside it say what it waits for; with words
+// beside it, leave it empty and let them speak.
+export component ProgressRing inherits Rectangle {
+    in property <length> size: 32px;
+    // What it waits for, for screen readers.
+    in property <string> label;
+
+    property <float> phase: Math.mod(animation-tick() / 1ms, 1000) / 1000;
+    property <float> span: root.size / 1px;
+    // The ring's line: 2 px on a small ring, thicker on a large one.
+    property <float> thickness: max(2, round(root.span / 12));
+
+    width: root.size;
+    height: root.size;
+    accessible-role: progress-indicator;
+    accessible-label: root.label;
+
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: root.span;
+        viewbox-height: root.span;
+        stroke: FluentTheme.accent;
+        stroke-width: root.thickness * 1px;
+        fill: transparent;
+        transform-rotation: Motion.move ? root.phase * 360deg : 0deg;
+        opacity: Motion.move ? 1 : 0.8 + 0.2 * Math.sin(root.phase * 360deg);
+        accessible-role: none;
+        MoveTo {
+            x: root.span / 2;
+            y: root.thickness / 2;
+        }
+
+        ArcTo {
+            x: root.thickness / 2;
+            y: root.span / 2;
+            radius-x: (root.span - root.thickness) / 2;
+            radius-y: (root.span - root.thickness) / 2;
+            large-arc: true;
+            sweep: true;
+        }
+    }
+}
+
+// Fluent's person picture: a round picture of a person or an account, or
+// their initials on a tinted disc when there is no picture. The app works
+// out the initials (one or two letters). The disc is the accent unless
+// `tint` (and the initials' `ink`) say otherwise; keep both to theme
+// tokens. `label` names the person for screen readers; leave it empty
+// when their name is written beside it.
+export component PersonPicture inherits Rectangle {
+    in property <string> initials;
+    in property <image> picture;
+    in property <length> size: 40px;
+    in property <brush> tint: FluentTheme.accent;
+    in property <brush> ink: FluentTheme.on-accent;
+    in property <string> label;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.tint;
+    clip: true;
+    accessible-role: none;
+
+    if root.picture.width == 0: Text {
+        text: root.initials;
+        color: root.ink;
+        font-size: root.size >= 64px ? TypeScale.title : root.size >= 48px ? TypeScale.subtitle : TypeScale.body;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    if root.picture.width > 0: Image {
+        width: root.size;
+        height: root.size;
+        source: root.picture;
+        image-fit: cover;
+        accessible-role: none;
+    }
+
+    // Named, it reads out as a picture of the person.
+    if root.label != "": Rectangle {
+        accessible-role: image;
+        accessible-label: root.label;
+    }
+}
+
+// Fluent's expander: a card whose header (a chevron, a title and an
+// optional line under it) opens and closes the content below it, for
+// what most people never need, such as Advanced. The content is the
+// children, in a column; they stay put while it's closed, so they can
+// depend on the app's own conditions. A click, Space or Return on the
+// header toggles it, and `toggled` says which way. Rows inside draw
+// their own dividers. The card is a Rectangle, so an app can set its
+// background and border to match the cards around it.
+export component Expander inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in-out property <bool> open;
+    in property <bool> enabled: true;
+    callback toggled(open: bool);
+
+    function toggle() {
+        if !root.enabled {
+            return;
+        }
+        root.open = !root.open;
+        root.toggled(root.open);
+    }
+
+    background: FluentTheme.control;
+    border-width: 1px;
+    border-color: FluentTheme.card-stroke;
+    border-radius: FluentTheme.radius;
+    clip: true;
+
+    VerticalLayout {
+        header := Rectangle {
+            min-height: 48px;
+            accessible-role: AccessibleRole.button;
+            accessible-label: root.title;
+            accessible-description: root.detail;
+            accessible-enabled: root.enabled;
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            accessible-action-default => {
+                root.toggle();
+            }
+            accessible-action-expand => {
+                root.toggle();
+            }
+
+            touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.toggle();
+                }
+            }
+
+            focus := FocusScope {
+                focus-on-click: false;
+                enabled: root.enabled;
+                key-pressed(event) => {
+                    if event.text == " " || event.text == Key.Return {
+                        root.toggle();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 12px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    source: root.open ? FluentIcons.chevron-down : FluentIcons.chevron-right;
+                    colorize: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                    accessible-role: none;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.title;
+                        color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                        font-size: TypeScale.body;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        accessible-role: none;
+                    }
+
+                    if root.detail != "": Text {
+                        text: root.detail;
+                        color: root.enabled ? FluentTheme.text-muted : FluentTheme.text-faint;
+                        font-size: TypeScale.caption;
+                        wrap: word-wrap;
+                        accessible-role: none;
+                    }
+                }
+            }
+
+            FocusRing {
+                shown: focus.has-focus;
+                radius: 0;
+                outset: 0;
+            }
+        }
+
+        // Closed, the content keeps no height and is hidden, so nothing
+        // in it takes the keyboard.
+        Rectangle {
+            visible: root.open;
+            height: root.open ? content.preferred-height : 0px;
+            content := VerticalLayout {
+                @children
+            }
+        }
+    }
+}

@@ -20,7 +20,7 @@ mod generated {
 use generated::{
     ColourTools, Completed, DateTools, FontTools, GalleryItem, GalleryTools, GalleryWindow,
     HelpTips, InfoBarText, MenuChoice, Menus, Motion, Palette, ParsedColour, ReorderItem, TagTools,
-    TimeFields, ToggleText,
+    TemplateEdit, TemplateLine, TemplateTools, TimeFields, ToggleText, TokenPart,
 };
 
 #[derive(Default)]
@@ -242,6 +242,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse()?;
     let ui = GalleryWindow::new()?;
     opal_fluent::install!(ui, texts());
+    opal_fluent::install_templates!(ui);
     if let Some(scheme) = args.scheme {
         ui.global::<Palette<'_>>().set_color_scheme(scheme);
     }
@@ -435,5 +436,35 @@ mod tests {
         // Sampling has stopped: the pointer no longer changes the colour.
         window.dispatch_event(slint::platform::WindowEvent::PointerMoved { position: red });
         picker(&ui, "#3f7fc8");
+    }
+
+    /// The template field's value, as screen readers hear it.
+    fn template(ui: &GalleryWindow) -> String {
+        ElementHandle::find_by_accessible_label(ui, "File name")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+            .and_then(|e| e.accessible_value())
+            .map(|value| value.to_string())
+            .expect("the template field")
+    }
+
+    /// A value goes at the end of a template that hasn't had the cursor,
+    /// after a space, then at the cursor, which is left after it.
+    #[test]
+    fn values_go_in_at_the_cursor() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = GalleryWindow::new().unwrap();
+        opal_fluent::install!(ui, texts());
+        opal_fluent::install_templates!(ui);
+        ui.window()
+            .set_size(slint::LogicalSize::new(1400.0, 8000.0));
+        ui.show().unwrap();
+        assert_eq!(template(&ui), "{date} {title}");
+        let add = ElementHandle::find_by_accessible_label(&ui, "Add author")
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .expect("the Add author button");
+        add.invoke_accessible_default_action();
+        assert_eq!(template(&ui), "{date} {title} {author}");
+        add.invoke_accessible_default_action();
+        assert_eq!(template(&ui), "{date} {title} {author}{author}");
     }
 }
