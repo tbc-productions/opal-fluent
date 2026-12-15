@@ -3091,11 +3091,11 @@ dependencies = [
 
 [[package]]
 name = "opal-fluent"
-version = "0.3.4"
+version = "0.3.5"
 
 [[package]]
 name = "opal-fluent-gallery"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "i-slint-backend-testing",
  "opal-fluent",
