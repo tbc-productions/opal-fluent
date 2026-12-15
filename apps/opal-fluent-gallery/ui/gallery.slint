@@ -5,7 +5,7 @@
 import { Button, Palette, ScrollView, Switch } from "std-widgets.slint";
 import { FluentTheme, TypeScale } from "@opal-fluent/theme.slint";
 import { FluentIcons } from "@opal-fluent/icons.slint";
-import { AnchorGrid, NavItem, NavPane, NavPill, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, ProgressBar, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
+import { AnchorGrid, NavItem, NavPane, NavPill, ChangeDot, ChangeKind, ClockText, DangerButton, DialogButton, EmptyState, FieldMessage, HelpButton, IconButton, InfoBar, InfoSeverity, Link, MenuButton, NumberField, ProblemMark, PersonPicture, ProgressBar, ProgressRing, Expander, RadioButton, SliderField, TagsField, TogglePanel, ToggleRow, ToggleSwitch, Toolbar, ToolbarSeparator } from "@opal-fluent/widgets.slint";
 import { DataTable, TableColumn, TableRow } from "@opal-fluent/table.slint";
 import { FontPicker } from "@opal-fluent/font-picker.slint";
 import { ColourPicker, ColourTools } from "@opal-fluent/colour-picker.slint";
@@ -13,7 +13,7 @@ import { GalleryItem, GalleryPicker } from "@opal-fluent/ribbon.slint";
 import { TimeField } from "@opal-fluent/time-field.slint";
 import { PaneHeader, ReorderItem, ReorderList, StackedSplitView, StatusKind, StatusPill } from "@opal-fluent/panes.slint";
 import { SplitView } from "@opal-fluent/widgets.slint";
-import { ComboField, Completed, DropDown, SearchField, TokenField } from "@opal-fluent/fields.slint";
+import { ComboField, Completed, DropDown, SearchField, TemplateField, TemplateToken, TokenField } from "@opal-fluent/fields.slint";
 import { Calendar, CivilDate, DateField } from "@opal-fluent/calendar.slint";
 import { Segmented, TickMenuButton, ToggleChip } from "@opal-fluent/choices.slint";
 import { InfoTip, NoticeBar, RunCard } from "@opal-fluent/notices.slint";
@@ -31,7 +31,7 @@ export { GalleryItem, GalleryTools } from "@opal-fluent/ribbon.slint";
 export { TimeFields } from "@opal-fluent/time-field.slint";
 export { ToggleText } from "@opal-fluent/widgets.slint";
 export { DateTools } from "@opal-fluent/calendar.slint";
-export { Completed } from "@opal-fluent/fields.slint";
+export { Completed, TemplateEdit, TemplateLine, TemplateTools, TokenPart } from "@opal-fluent/fields.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -95,6 +95,15 @@ export component GalleryWindow inherits Window {
         colour-picker.open-flyout();
     }
     property <string> tags: "Travel, Recipes, Archive";
+    property <[TemplateToken]> template-tokens: [
+        { key: "date", label: "Date" },
+        { key: "title", label: "Title" },
+        { key: "author", label: root.long ? "The author, with their whole title" : "Author" },
+    ];
+    property <string> file-name: "{date} {title}";
+    property <string> summary: "{title}, by {author}\nWritten on {date}.";
+    property <bool> advanced-open: true;
+    property <bool> backups: true;
     property <float> number: 8;
     property <float> slider: 40;
     property <bool> panel-on: true;
@@ -518,6 +527,34 @@ export component GalleryWindow inherits Window {
                             value: "Annual report: Sam Lee";
                             parts: [{ text: root.long ? "A report on everything that happened" : "Annual report" }, { text: "Author", token: true }, { text: "–" }, { text: "Year", token: true }];
                         }
+                        Label { text: "Template: values show as chips until it has the cursor"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            file-name-field := TemplateField {
+                                text <=> root.file-name;
+                                tokens: root.template-tokens;
+                                label: "File name";
+                                placeholder: "Type a name, or add a value";
+                            }
+                            Button {
+                                text: "Add author";
+                                clicked => {
+                                    file-name-field.insert("author");
+                                }
+                            }
+                        }
+                        TemplateField {
+                            text <=> root.summary;
+                            tokens: root.template-tokens;
+                            multiline: true;
+                            label: "Summary";
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            TemplateField { text: "{date} {title}"; tokens: root.template-tokens; label: "Invalid template"; invalid: true; }
+                            TemplateField { text: "{date} {title}"; tokens: root.template-tokens; label: "Disabled template"; enabled: false; }
+                            TemplateField { text: ""; tokens: root.template-tokens; label: "Empty template"; placeholder: "Type a name"; }
+                        }
                     }
 
                     Card {
@@ -574,6 +611,20 @@ export component GalleryWindow inherits Window {
                             time-left: "2 min left";
                             cancel-text: "Cancel";
                         }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                ProgressRing { size: 18px; }
+                            }
+                            Label { horizontal-stretch: 1; text: root.long ? "Waiting for the browser to finish signing in to the account" : "Waiting for the browser"; color: FluentTheme.text; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 24px;
+                            VerticalLayout { alignment: center; ProgressRing { label: "Loading"; } }
+                            VerticalLayout { alignment: center; ProgressRing { size: 48px; label: "Loading"; } }
+                        }
                         NoticeBar {
                             severity: InfoSeverity.error;
                             text: root.long ? root.long-text : "There’s no disc in the drive. Insert a blank disc.";
@@ -599,6 +650,29 @@ export component GalleryWindow inherits Window {
                                     { label: "Codec", value: root.long ? "H.264, high profile, level 4.2" : "H.264" },
                                 ];
                             }
+                        }
+                    }
+
+                    Card {
+                        title: "Expander and person picture";
+                        Expander {
+                            title: root.long ? "Advanced settings for people who know exactly what they need" : "Advanced";
+                            detail: "Most people never need these.";
+                            open <=> root.advanced-open;
+                            ToggleRow { divided: true; title: "Keep backups"; detail: "A copy of each file, kept for a week."; checked: root.backups; toggled(on) => { root.backups = on; } }
+                            if root.backups: ToggleRow { divided: true; title: "Back up to a second drive"; }
+                        }
+                        Expander {
+                            title: "Closed";
+                            ToggleRow { divided: true; title: "Hidden while closed"; }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 16px;
+                            VerticalLayout { alignment: center; PersonPicture { initials: "SL"; size: 32px; label: "Sam Lee"; } }
+                            VerticalLayout { alignment: center; PersonPicture { initials: "AM"; label: "Alex Morgan"; } }
+                            VerticalLayout { alignment: center; PersonPicture { initials: "JP"; size: 64px; tint: FluentTheme.selected; ink: FluentTheme.text; label: "Jordan Patel"; } }
+                            VerticalLayout { alignment: center; PersonPicture { initials: root.long ? "WW" : "T"; size: 48px; label: "Taylor Nguyen"; } }
                         }
                     }
 

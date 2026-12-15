@@ -1,8 +1,9 @@
 // Text fields beyond LineEdit: the box they share (FieldBox), an
 // editable combo box that completes from its choices (ComboField), a
 // search box (SearchField), a compact drop-down for a ribbon row
-// (DropDown) and a box showing words and values side by side
-// (TokenField).
+// (DropDown), a box showing words and values side by side (TokenField)
+// and a template field that types like a text field and shows its
+// values as chips (TemplateField).
 
 import { FluentIcons } from "icons.slint";
 import { FluentTheme, Motion, TypeScale } from "theme.slint";
@@ -661,6 +662,228 @@ export component TokenField inherits Rectangle {
                     text: part.text;
                     color: FluentTheme.text;
                     font-size: TypeScale.body;
+                }
+            }
+        }
+    }
+}
+
+// One line of a template, as words and values, for a TemplateField.
+export struct TemplateLine {
+    parts: [TokenPart],
+}
+
+// A value a template can hold: its key, typed in braces (`{date}`), and
+// the words its chip shows ("Date"), in the app's language.
+export struct TemplateToken {
+    key: string,
+    label: string,
+}
+
+// A template with a value put in, and the byte offset just after it,
+// where the cursor goes.
+export struct TemplateEdit {
+    text: string,
+    caret: int,
+}
+
+// Reading a template and putting values in it, worked out in Rust: fill
+// it with `opal_fluent::install_templates!` in each window that has a
+// TemplateField.
+export global TemplateTools {
+    // `text`'s lines that aren't blank, each as its words and values. A
+    // `{key}` the tokens name is a value, shown as its label; any other
+    // stays as typed.
+    pure callback lines(text: string, tokens: [TemplateToken]) -> [TemplateLine];
+    // `text` with `{key}` put in at byte offset `at`, or, for an `at`
+    // below 0, at the end after a space (unless the text is empty or
+    // already ends in one).
+    pure callback inserted(text: string, at: int, key: string) -> TemplateEdit;
+}
+
+// A text field for a template, such as a title made from a project's
+// details: typed as text with values in braces (`{date} {title}`), and,
+// while it doesn't have the cursor, shown as words with each value the
+// `tokens` name as a tinted chip. `multiline` makes it a box of several
+// lines, `text-height` tall, that wraps and scrolls. `insert` puts a
+// value in at the cursor (at the end, after a space, while the field has
+// never had the cursor) and leaves the cursor after it, so a button or
+// menu beside the field can offer the values. `edited` runs for typing
+// and for `insert`; `focused` runs when the field takes the cursor, so
+// the app can tell which of several fields was typed in last.
+export component TemplateField inherits Rectangle {
+    in-out property <string> text;
+    in property <[TemplateToken]> tokens;
+    in property <bool> multiline;
+    in property <length> text-height: 96px;
+    // What the field is, for screen readers.
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> invalid;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+    callback focused();
+
+    // Whether the field has had the cursor, so `insert` knows where it is.
+    property <bool> placed;
+    property <bool> chips-shown: !input.has-focus && root.text != "";
+    property <[TemplateLine]> lines: TemplateTools.lines(root.text, root.tokens);
+    property <length> pad-y: root.multiline ? 6px : 0px;
+
+    // Puts `{key}` in at the cursor and leaves the cursor after it.
+    public function insert(key: string) {
+        if !root.enabled {
+            return;
+        }
+        // The cursor's offset is kept while the field doesn't have it.
+        let edit = TemplateTools.inserted(root.text, root.placed ? input.cursor-position-byte-offset : -1, key);
+        input.focus();
+        root.placed = true;
+        root.text = edit.text;
+        input.set-selection-offsets(edit.caret, edit.caret);
+        root.edited(edit.text);
+    }
+
+    height: root.multiline ? root.text-height : 32px;
+    min-width: 96px;
+    forward-focus: input;
+
+    FieldBox {
+        height: parent.height;
+        focused: input.has-focus;
+        invalid: root.invalid;
+        enabled: root.enabled;
+        hovered: touch.has-hover;
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                input.focus();
+            }
+        }
+
+        // The text, scrolled to keep the cursor in view: across on one
+        // line, down on several.
+        view := Rectangle {
+            x: 10px;
+            y: root.pad-y;
+            width: max(0, parent.width - 20px);
+            height: parent.height - 2 * root.pad-y;
+            clip: true;
+
+            if root.text == "" && root.placeholder != "": Text {
+                x: 0;
+                y: 0;
+                height: root.multiline ? self.preferred-height : parent.height;
+                text: root.placeholder;
+                color: FluentTheme.text-faint;
+                font-size: TypeScale.body;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            input := TextInput {
+                property <length> scroll-x;
+                property <length> scroll-y;
+
+                x: root.multiline ? 0 : min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll-x));
+                y: root.multiline ? min(0px, max(parent.height - self.height, self.scroll-y)) : 0;
+                width: root.multiline ? parent.width : max(parent.width - self.text-cursor-width, self.preferred-width);
+                height: root.multiline ? max(parent.height, self.preferred-height) : parent.height;
+                // Under the chips until it has the cursor; it still takes
+                // the click that gives it the cursor.
+                opacity: root.chips-shown ? 0 : 1;
+                text <=> root.text;
+                enabled: root.enabled;
+                single-line: !root.multiline;
+                wrap: root.multiline ? word-wrap : no-wrap;
+                vertical-alignment: root.multiline ? top : center;
+                color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                font-size: TypeScale.body;
+                selection-background-color: FluentTheme.accent;
+                selection-foreground-color: FluentTheme.on-accent;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.placeholder;
+                accessible-enabled: root.enabled;
+
+                cursor-position-changed(position) => {
+                    if root.multiline {
+                        if position.y + self.scroll-y < 0 {
+                            self.scroll-y = -position.y;
+                        } else if position.y + TypeScale.body * 1.5 + self.scroll-y > parent.height {
+                            self.scroll-y = parent.height - position.y - TypeScale.body * 1.5;
+                        }
+                    } else if position.x + self.scroll-x < 0 {
+                        self.scroll-x = -position.x;
+                    } else if position.x + self.scroll-x > parent.width - self.text-cursor-width {
+                        self.scroll-x = parent.width - position.x - self.text-cursor-width;
+                    }
+                }
+
+                edited => {
+                    root.edited(self.text);
+                }
+
+                changed has-focus => {
+                    if self.has-focus {
+                        root.placed = true;
+                        root.focused();
+                    }
+                }
+            }
+        }
+
+        // The words and chips, from the start, while the field doesn't
+        // have the cursor. What doesn't fit is cut off.
+        if root.chips-shown: Rectangle {
+            x: 6px;
+            y: root.pad-y;
+            width: max(0, parent.width - 12px);
+            height: parent.height - 2 * root.pad-y;
+            clip: true;
+            accessible-role: none;
+
+            if !root.multiline: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for line in root.lines: HorizontalLayout {
+                    spacing: 6px;
+                    for part in line.parts: VerticalLayout {
+                        alignment: center;
+                        if part.token: Token {
+                            text: part.text;
+                        }
+                        if !part.token: Text {
+                            text: part.text;
+                            color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                            font-size: TypeScale.body;
+                        }
+                    }
+                }
+            }
+
+            if root.multiline: VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                for line in root.lines: HorizontalLayout {
+                    height: 24px;
+                    spacing: 6px;
+                    alignment: start;
+                    for part in line.parts: VerticalLayout {
+                        alignment: center;
+                        if part.token: Token {
+                            text: part.text;
+                        }
+                        if !part.token: Text {
+                            text: part.text;
+                            color: root.enabled ? FluentTheme.text : FluentTheme.text-faint;
+                            font-size: TypeScale.body;
+                        }
+                    }
                 }
             }
         }

@@ -476,6 +476,65 @@ macro_rules! install {
     }};
 }
 
+/// Fills `TemplateTools`, which a `TemplateField` reads its template and
+/// puts values in with, in one window. Call it once for each window that
+/// has a `TemplateField`; it holds no words, so a change of language
+/// needs nothing.
+///
+/// The app's generated `TemplateTools`, `TemplateLine`, `TokenPart` and
+/// `TemplateEdit` must be in scope where it is called: re-export them
+/// from the app's main `.slint` file. A second argument names a function
+/// that runs each callback, as for [`install!`].
+#[macro_export]
+macro_rules! install_templates {
+    ($window:expr) => {
+        $crate::install_templates!($window, $crate::unguarded)
+    };
+    ($window:expr, $guard:path) => {{
+        use ::slint::ComponentHandle as _;
+        use ::slint::Model as _;
+        let tools = $window.global::<TemplateTools<'_>>();
+        tools.on_lines(move |text, tokens| {
+            $guard(|| {
+                let tokens: ::std::vec::Vec<(::std::string::String, ::std::string::String)> =
+                    tokens
+                        .iter()
+                        .map(|token| (token.key.to_string(), token.label.to_string()))
+                        .collect();
+                let lines: ::std::vec::Vec<TemplateLine> = $crate::template::lines(&text, |key| {
+                    tokens
+                        .iter()
+                        .find(|(k, _)| k == key)
+                        .map(|(_, label)| label.clone())
+                })
+                .into_iter()
+                .map(|line| TemplateLine {
+                    parts: ::slint::ModelRc::new(::slint::VecModel::from(
+                        line.into_iter()
+                            .map(|part| TokenPart {
+                                text: part.text.into(),
+                                token: part.token,
+                            })
+                            .collect::<::std::vec::Vec<_>>(),
+                    )),
+                })
+                .collect();
+                ::slint::ModelRc::new(::slint::VecModel::from(lines))
+            })
+        });
+        tools.on_inserted(move |text, at, key| {
+            $guard(|| {
+                let (text, caret) =
+                    $crate::template::inserted(&text, usize::try_from(at).ok(), &key);
+                TemplateEdit {
+                    text: text.into(),
+                    caret: i32::try_from(caret).unwrap_or(i32::MAX),
+                }
+            })
+        });
+    }};
+}
+
 /// A list of tags kept as text with commas between them, as the tags field
 /// holds it.
 pub mod tags {
@@ -850,9 +909,91 @@ pub mod colour {
     }
 }
 
+/// Templates with values in braces, such as `{date} {title}`, as a
+/// `TemplateField` shows and edits them.
+pub mod template {
+    /// A piece of a template's line: words, or a value shown as its label.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Part {
+        /// The words, or the value's label.
+        pub text: String,
+        /// Whether it's a value.
+        pub token: bool,
+    }
+
+    /// `text`'s lines that aren't blank, each as its words and values.
+    /// A `{key}` that `label` names is a value; any other stays in the
+    /// words as typed. Words are trimmed at each end.
+    pub fn lines(text: &str, label: impl Fn(&str) -> Option<String>) -> Vec<Vec<Part>> {
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| parts(line, &label))
+            .collect()
+    }
+
+    /// One line as its words and values.
+    fn parts(line: &str, label: &impl Fn(&str) -> Option<String>) -> Vec<Part> {
+        let mut parts = Vec::new();
+        let mut words = String::new();
+        let mut rest = line;
+        let flush = |words: &mut String, parts: &mut Vec<Part>| {
+            let trimmed = words.trim();
+            if !trimmed.is_empty() {
+                parts.push(Part {
+                    text: trimmed.to_owned(),
+                    token: false,
+                });
+            }
+            words.clear();
+        };
+        while let Some(open) = rest.find('{') {
+            let Some(close) = rest[open..].find('}').map(|close| open + close) else {
+                break;
+            };
+            words.push_str(&rest[..open]);
+            let key = &rest[open + 1..close];
+            if let Some(text) = label(key) {
+                flush(&mut words, &mut parts);
+                parts.push(Part { text, token: true });
+            } else {
+                words.push_str(&rest[open..=close]);
+            }
+            rest = &rest[close + 1..];
+        }
+        words.push_str(rest);
+        flush(&mut words, &mut parts);
+        parts
+    }
+
+    /// `text` with `{key}` put in at byte offset `at` (moved back to the
+    /// start of a character if it's inside one, and kept to the text's
+    /// end), and the byte offset just after it. With no `at`, it goes at
+    /// the end, after a space unless the text is empty or already ends
+    /// in white space.
+    #[must_use]
+    pub fn inserted(text: &str, at: Option<usize>, key: &str) -> (String, usize) {
+        let token = format!("{{{key}}}");
+        let Some(at) = at else {
+            let joined = if text.is_empty() || text.ends_with(char::is_whitespace) {
+                format!("{text}{token}")
+            } else {
+                format!("{text} {token}")
+            };
+            let caret = joined.len();
+            return (joined, caret);
+        };
+        let mut at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let joined = format!("{}{token}{}", &text[..at], &text[at..]);
+        (joined, at + token.len())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{colour, fonts, menus, tags};
+    use super::{colour, fonts, menus, tags, template};
 
     #[test]
     fn menu_access_keys() {
@@ -953,5 +1094,68 @@ mod tests {
         assert_eq!(colour::parse("#f80"), None);
         assert_eq!(colour::parse("#ggg000"), None);
         assert_eq!(colour::parse("#ß0000"), None);
+    }
+
+    #[test]
+    fn templates_read_as_words_and_values() {
+        let label = |key: &str| match key {
+            "date" => Some("Date".to_owned()),
+            "title" => Some("Title".to_owned()),
+            _ => None,
+        };
+        let part = |text: &str, token| template::Part {
+            text: text.to_owned(),
+            token,
+        };
+        assert_eq!(
+            template::lines("{date} – {title}", label),
+            [vec![
+                part("Date", true),
+                part("–", false),
+                part("Title", true)
+            ]]
+        );
+        // Blank lines are left out; a key it doesn't know stays as typed.
+        assert_eq!(
+            template::lines("Hello {name}\n\n  {title}  \n{open", label),
+            [
+                vec![part("Hello {name}", false)],
+                vec![part("Title", true)],
+                vec![part("{open", false)],
+            ]
+        );
+        assert_eq!(
+            template::lines("", label),
+            Vec::<Vec<template::Part>>::new()
+        );
+    }
+
+    #[test]
+    fn values_go_in_at_the_cursor() {
+        assert_eq!(
+            template::inserted("", None, "date"),
+            ("{date}".to_owned(), 6)
+        );
+        assert_eq!(
+            template::inserted("{title} –", None, "date"),
+            ("{title} – {date}".to_owned(), 18)
+        );
+        assert_eq!(
+            template::inserted("{title}\n", None, "date"),
+            ("{title}\n{date}".to_owned(), 14)
+        );
+        assert_eq!(
+            template::inserted("Part of ", Some(5), "series"),
+            ("Part {series}of ".to_owned(), 13)
+        );
+        // Past the end, or inside a character.
+        assert_eq!(
+            template::inserted("ab", Some(9), "x"),
+            ("ab{x}".to_owned(), 5)
+        );
+        assert_eq!(
+            template::inserted("é", Some(1), "x"),
+            ("{x}é".to_owned(), 3)
+        );
     }
 }

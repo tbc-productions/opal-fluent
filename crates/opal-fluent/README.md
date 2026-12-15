@@ -2,7 +2,8 @@
 
 Fluent (WinUI 3) controls for [Slint](https://slint.dev), shared by Opal
 and other apps: theme tokens, icons, info bars, dialogs and flyouts,
-number, slider, tags, radio buttons, a progress bar, font, weight and colour fields, a combo field that completes as you type, a date field and calendar, a search field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
+number, slider, tags, radio buttons, a progress bar and ring, an
+expander, a person picture, font, weight and colour fields, a combo field that completes as you type, a date field and calendar, a search field, a template field, segmented buttons, chips, notice bars, a progress card, a tile grid, a data table, the ribbon, a
 gallery picker with its own flyout, menus written once as lists and drawn as Windows 11's or by Slint, and more. None of them holds words, icons or colours of an app's own.
 
 ## Using it
@@ -47,6 +48,15 @@ depends on the app's language: re-export it (`export { DateTools } from
 
 `ComboField` leaves matching to the app: give it a `complete` callback
 that returns a `Completed` (from `@opal-fluent/fields.slint`).
+
+`TemplateField` edits a template with values in braces (`{date} {title}`)
+and shows the values as chips while it doesn't have the cursor. Give it
+the values' labels as `tokens` (`TemplateToken`s), and call `insert(key)`
+from a button or menu beside it to put a value in at the cursor. Its
+global, `TemplateTools`, has its own installer: re-export `TemplateTools`,
+`TemplateLine`, `TemplateEdit` and `TokenPart` from `@opal-fluent/fields.slint`,
+and call `opal_fluent::install_templates!(window)` in each window that has
+one.
 
 ## Menus
 
